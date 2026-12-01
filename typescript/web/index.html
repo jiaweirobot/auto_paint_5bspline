@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>B样条路径生成器 · CAD 式手动测试</title>
+<style>
+  /* ---- 设计令牌（参考 dataviz palette.md，浅色 / 深色各一套） ---- */
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page:           #f9f9f7;
+    --ink-primary:    #0b0b0b;
+    --ink-secondary:  #52514e;
+    --ink-muted:      #898781;
+    --grid:           #e1e0d9;
+    --grid-strong:    #d4d3cb;
+    --axis:           #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --series-1:       #2a78d6;
+    --series-2:       #eb6834;
+    --series-3:       #1baf7a;
+    --good:           #0ca30c;
+    --critical:       #d03b3b;
+    --curv-low:       #5598e7;
+    --curv-high:      #104281;
+    --cursor-line:    rgba(11,11,11,0.35);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page:           #0d0d0d;
+      --ink-primary:    #ffffff;
+      --ink-secondary:  #c3c2b7;
+      --ink-muted:      #898781;
+      --grid:           #2c2c2a;
+      --grid-strong:    #3a3a37;
+      --axis:           #383835;
+      --border:         rgba(255,255,255,0.10);
+      --series-1:       #3987e5;
+      --series-2:       #d95926;
+      --series-3:       #199e70;
+      --good:           #0ca30c;
+      --critical:       #e66767;
+      --curv-low:       #184f95;
+      --curv-high:      #86b6ef;
+      --cursor-line:    rgba(255,255,255,0.35);
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --page:           #0d0d0d;
+    --ink-primary:    #ffffff;
+    --ink-secondary:  #c3c2b7;
+    --ink-muted:      #898781;
+    --grid:           #2c2c2a;
+    --grid-strong:    #3a3a37;
+    --axis:           #383835;
+    --border:         rgba(255,255,255,0.10);
+    --series-1:       #3987e5;
+    --series-2:       #d95926;
+    --series-3:       #199e70;
+    --good:           #0ca30c;
+    --critical:       #e66767;
+    --curv-low:       #184f95;
+    --curv-high:      #86b6ef;
+    --cursor-line:    rgba(255,255,255,0.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.5;
+  }
+  .viz-root { max-width: 1160px; margin: 0 auto; padding: 20px 20px 48px; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+  header h1 { font-size: 22px; margin: 0; font-weight: 650; }
+  header .sub { color: var(--ink-secondary); font-size: 13px; margin-top: 2px; }
+  .theme-ctl { display: flex; gap: 4px; }
+  .theme-ctl button {
+    font: inherit; font-size: 12px; color: var(--ink-secondary);
+    background: transparent; border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  }
+  .theme-ctl button[aria-pressed="true"] { color: var(--ink-primary); background: var(--surface-1); border-color: var(--ink-muted); }
+
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-head h2 { font-size: 14px; margin: 0; font-weight: 650; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; }
+  .presets button, button.secondary, button.primary {
+    font: inherit; font-size: 13px; cursor: pointer;
+    border: 1px solid var(--border); border-radius: 7px; padding: 7px 14px;
+    background: var(--page); color: var(--ink-primary);
+  }
+  .presets button:hover { border-color: var(--ink-muted); }
+  button.secondary { color: var(--ink-secondary); }
+  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; font-weight: 650; }
+  button.primary:hover { filter: brightness(1.06); }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 11px; color: var(--ink-muted); }
+  .field input, .field select {
+    font: inherit; font-size: 14px; color: var(--ink-primary);
+    background: var(--page); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; width: 100%;
+  }
+  .json-import { flex-basis: 100%; margin-top: 4px; }
+  .json-import textarea {
+    width: 100%; min-height: 135px; resize: vertical; font: 12px/1.5 Consolas, monospace;
+    color: var(--ink-primary); background: var(--page); border: 1px solid var(--border);
+    border-radius: 7px; padding: 9px;
+  }
+  .json-actions { display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; }
+  .json-message { font-size:12px; color:var(--ink-secondary); }
+  .json-message.bad { color:var(--critical); }
+  .field input:focus, .field select:focus { outline: 2px solid var(--series-1); outline-offset: -1px; }
+  .field.wide { min-width: 120px; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-secondary); }
+  .check input { accent-color: var(--series-1); }
+
+  details.adv { flex-basis: 100%; margin-top: 4px; }
+  details.adv summary { cursor: pointer; font-size: 13px; color: var(--ink-secondary); }
+  .adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+
+  /* ---- 地图 ---- */
+  .map-wrap { position: relative; }
+  .map-wrap svg {
+    display: block; width: 100%; height: auto; aspect-ratio: 1 / 1;
+    max-width: 720px; margin: 0 auto;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-1); touch-action: none; cursor: crosshair;
+    user-select: none;
+  }
+  .step-hint { font-size: 13px; color: var(--ink-secondary); margin-bottom: 10px; }
+  .step-hint .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .tip {
+    position: absolute; pointer-events: none; z-index: 10;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.12); min-width: 150px;
+  }
+  .tip table { border-collapse: collapse; width: 100%; }
+  .tip td { padding: 1px 6px 1px 0; }
+  .tip td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .tip .t-lab { color: var(--ink-muted); }
+
+  /* ---- CAD 状态栏 ---- */
+  .status-bar {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    font-size: 12px; color: var(--ink-secondary);
+    border-top: 1px solid var(--border); margin-top: 12px; padding-top: 8px;
+    font-variant-numeric: tabular-nums; flex-wrap: wrap;
+  }
+  .status-bar .coords { font-weight: 650; color: var(--ink-primary); }
+  .status-bar .hint-lite { color: var(--ink-muted); }
+
+  /* ---- 读数 ---- */
+  .status-line { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 12px; }
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .status-dot.ok { background: var(--good); }
+  .status-dot.bad { background: var(--critical); }
+  .status-dot.idle { background: var(--ink-muted); }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .stat { background: var(--page); border-radius: 8px; padding: 9px 12px; }
+  .stat .label { font-size: 11px; color: var(--ink-muted); }
+  .stat .value { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat .value small { font-size: 12px; font-weight: 400; color: var(--ink-muted); }
+  .vars { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+  .var { background: var(--page); border-radius: 8px; padding: 8px 10px; }
+  .var .label { font-size: 11px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+  .var .value { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cp-list { font-size: 12px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; margin-top: 10px; }
+  .cp-list code { color: var(--ink-primary); }
+
+  /* ---- 曲率图 ---- */
+  .chart-wrap { position: relative; }
+  svg.chart { width: 100%; height: auto; display: block; }
+  #curvSvg { aspect-ratio: 720 / 260; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--ink-secondary); }
+  .legend .li { display: inline-flex; align-items: center; gap: 6px; }
+  .legend .sw { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+  .legend .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .legend .ramp { width: 90px; height: 8px; border-radius: 4px; }
+
+  .table-scroll { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  table.data th, table.data td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
+  table.data th { position: sticky; top: 0; background: var(--surface-1); color: var(--ink-secondary); font-weight: 600; }
+  table.data td:first-child, table.data th:first-child { text-align: left; }
+  .empty { fill: var(--ink-muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+
+  <header>
+    <div>
+      <h1>B样条路径生成器 · CAD 式手动测试</h1>
+      <div class="sub">按住拖动画点定方向、滚轮缩放、中键平移、网格捕捉——路径自动生成</div>
+    </div>
+    <div class="theme-ctl" role="group" aria-label="主题切换">
+      <button type="button" data-theme-val="auto" aria-pressed="true">自动</button>
+      <button type="button" data-theme-val="light" aria-pressed="false">浅色</button>
+      <button type="button" data-theme-val="dark" aria-pressed="false">深色</button>
+    </div>
+  </header>
+
+  <!-- 控制区 -->
+  <div class="card">
+    <div class="controls">
+      <div class="presets">
+        <button type="button" data-preset="short">1 m 直线</button>
+        <button type="button" data-preset="gentle">2 m 小弯</button>
+        <button type="button" data-preset="straight">直线</button>
+        <button type="button" data-preset="turn">直角弯</button>
+        <button type="button" data-preset="s">S 形</button>
+        <button type="button" data-preset="uturn">掉头</button>
+        <button type="button" data-preset="skew">斜向</button>
+        <button type="button" id="randomBtn" class="secondary">🎲 随机</button>
+        <button type="button" id="resetBtn" class="secondary">清空</button>
+        <button type="button" id="fitBtn" class="secondary">适应窗口</button>
+      </div>
+      <div class="field wide"><label for="plannerMode">生成方式</label><select id="plannerMode"><option value="smooth">B 样条 · 变化率约束优化</option><option value="legacy">原网格搜索</option></select></div>
+      <div class="field wide"><label for="maxRate">最大 |dκ/ds| (m⁻²)</label><input id="maxRate" type="number" min="0.0001" step="0.1" value="5.0"></div>
+      <div class="field wide"><label for="splineDegree">样条次数</label><select id="splineDegree"><option value="5" selected>五次 · 原 C++ 库</option></select></div>
+      <div class="field wide"><label for="hermiteSeed">优化后端</label><select id="hermiteSeed"><option value="true" selected>Hermite + OSQP SCP</option></select></div>
+      <div class="field"><label for="corridorMargin">Hermite 走廊半宽 (m)</label><input id="corridorMargin" type="number" min="0" step="0.1" value="0.5"></div>
+      <div class="field"><label for="scpIterations">SCP 最大轮数</label><input id="scpIterations" type="number" min="0" max="100" value="10"></div>
+      <div class="field wide"><label for="osqpIterations">每轮 OSQP 迭代预算</label><input id="osqpIterations" type="number" min="1" max="100000" value="4000"></div>
+      <div class="field wide"><label for="controlCount">控制点数（固定本次数量）</label><select id="controlCount"><option>6</option><option>8</option><option selected>10</option><option>12</option></select></div>
+      <div class="field wide"><label>最大曲率 κ_max (1/m)</label><input id="maxCurvature" type="number" step="0.1" value="5.0" /></div>
+      <div class="field wide"><label>采样步长 (m)</label><input id="sampleStep" type="number" min="0.001" max="1" step="0.01" value="0.01" /></div>
+      <div class="field wide"><label>网格精度</label>
+        <select id="gridN">
+          <option value="5">低 (5⁴)</option>
+          <option value="7" selected>中 (7⁴)</option>
+          <option value="9">高 (9⁴)</option>
+          <option value="13">超高 (13⁴)</option>
+        </select>
+      </div>
+      <div class="field wide"><label>捕捉间距</label>
+        <select id="snapStep">
+          <option value="0" selected>关闭</option>
+          <option value="0.1">0.1 m</option>
+          <option value="0.25">0.25 m</option>
+          <option value="0.5">0.5 m</option>
+          <option value="1">1 m</option>
+          <option value="2">2 m</option>
+        </select>
+      </div>
+      <div class="field"><label>&nbsp;</label>
+        <label class="check"><input type="checkbox" id="showCursor" checked /> 十字光标</label>
+      </div>
+      <button id="stopSolve" type="button" disabled>停止搜索</button>
+      <div style="flex-basis:100%;font-size:13px" id="smoothHint">原 C++ 算法：Hermite 等参数采样 → 五次均匀夹持 B 样条 → OSQP 二次规划 → 曲率/变化率解析梯度序列凸化。默认两端零曲率接直线，|κ| &lt; 5 m⁻¹，|dκ/ds| &lt; 5 m⁻²。控制点数量固定，走廊是对应参数处的世界坐标方框，无路线长度约束；求解失败表示本次未找到可行解。最后通过连续区间严格校验才显示成功。</div>
+      <details class="adv" id="poseEditor" open><summary>手动输入两个点的坐标 / 航向角（°）</summary><div class="adv-grid">
+        <div class="field"><label for="poseSX">起点 x (m)</label><input id="poseSX" type="number" step="0.01" value="0"></div>
+        <div class="field"><label for="poseSY">起点 y (m)</label><input id="poseSY" type="number" step="0.001" value="0"></div>
+        <div class="field"><label for="poseSA">起点航向 (°)</label><input id="poseSA" type="number" step="0.1" value="0"></div>
+        <div class="field"><label for="poseGX">终点 x (m)</label><input id="poseGX" type="number" step="0.01" value="1"></div>
+        <div class="field"><label for="poseGY">终点 y (m)</label><input id="poseGY" type="number" step="0.001" value="0"></div>
+        <div class="field"><label for="poseGA">终点航向 (°)</label><input id="poseGA" type="number" step="0.1" value="0"></div>
+      </div><button class="primary" id="applyPose" type="button">生成样条曲线</button><span id="poseError" role="alert"></span></details>
+      <details class="adv">
+        <summary>高级参数（B 样条后端）</summary>
+        <div class="adv-grid">
+          <div class="field"><label>节点模式 basis_mode</label>
+            <select id="basisMode">
+              <option value="3" selected>3 · quasi_uniform</option>
+              <option value="1">1 · uniform_clamped</option>
+              <option value="2">2 · non_uniform_clamped</option>
+              <option value="0">0 · uniform_open（破坏端点约束）</option>
+            </select>
+          </div>
+          <div class="field"><label>参数化 param_mode</label>
+            <select id="paramMode">
+              <option value="1" selected>1 · centripetal</option>
+              <option value="2">2 · chord_length</option>
+              <option value="0">0 · uniform</option>
+            </select>
+          </div>
+          <div class="field"><label>控制点法 control_point_method</label>
+            <select id="cpMethod">
+              <option value="0" selected>0 · direct</option>
+              <option value="1">1 · interpolation</option>
+              <option value="2">2 · approximation</option>
+            </select>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--ink-muted);margin-top:8px">
+          提示：端点航向硬约束要求 control_point_method=0；旋转时按住 Shift 可 15° 角度捕捉。
+        </div>
+      </details>
+      <details class="json-import">
+        <summary>从 JSON 控制点生成曲线</summary>
+        <div style="font-size:12px;color:var(--ink-muted);margin:8px 0">支持 <code>[[x,y], ...]</code>、<code>[{x,y}, ...]</code>，或包含 <code>control_points</code> 的对象。至少需要 4 个控制点。</div>
+        <textarea id="controlPointsJson" spellcheck="false">{
+  "control_points": [
+    {"x": -5, "y": 0},
+    {"x": -2, "y": 0},
+    {"x": 2, "y": 3},
+    {"x": 5, "y": 3}
+  ]
+}</textarea>
+        <div class="json-actions">
+          <button type="button" id="generateFromJsonBtn" class="primary">生成控制点曲线</button>
+          <button type="button" id="copyJsonExampleBtn" class="secondary">复制示例</button>
+          <span id="jsonMessage" class="json-message"></span>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- 地图 -->
+  <div class="card">
+    <div class="card-head">
+      <h2>地图 · 坐标单位：米（m）</h2>
+      <div class="legend" id="mapLegend"></div>
+    </div>
+    <div class="step-hint" id="stepHint"><span class="dot" style="background:var(--series-2)"></span><span id="stepText">第 1 步：点击地图放置起点 S</span></div>
+    <div class="map-wrap" id="mapWrap">
+      <svg id="mapSvg" viewBox="0 0 720 720" role="img" aria-label="交互地图，X 轴向右、Y 轴向上，坐标单位为米">
+        <g id="gridG"></g>
+        <g id="sceneG"></g>
+        <g id="markersG"></g>
+        <g id="previewG"></g>
+        <g id="cursorG"></g>
+      </svg>
+      <div class="tip" id="mapTip" hidden></div>
+    </div>
+    <div class="status-bar">
+      <div><span id="modeText">就绪</span></div>
+      <div class="hint-lite"><span id="zoomText">缩放 100%</span> · <span id="gridScaleText"></span></div>
+      <div class="coords" id="coordsText">X — m&nbsp;&nbsp;Y — m</div>
+    </div>
+  </div>
+
+  <!-- 结果读数 -->
+  <div class="card">
+    <div class="card-head"><h2>结果</h2></div>
+    <div class="status-line"><span class="status-dot idle" id="statusDot"></span><span id="statusText">等待输入</span></div>
+    <div class="stat-grid" id="statGrid"></div>
+    <div class="vars" id="varsGrid"></div>
+    <div class="cp-list" id="cpList"></div>
+  </div>
+
+  <!-- 曲率图 -->
+  <div class="card">
+    <div class="card-head">
+      <h2>曲率随弧长变化（κ 对 s）</h2>
+      <div class="legend" id="curvLegend"></div>
+    </div>
+    <div class="chart-wrap" id="curvWrap">
+      <svg id="curvSvg" class="chart" viewBox="0 0 720 260" role="img" aria-label="曲率曲线与上限"></svg>
+      <div class="tip" id="curvTip" hidden></div>
+    </div>
+  </div>
+
+  <div class="card"><h2 style="font-size:14px">曲率变化率 dκ/ds（m⁻²）</h2><p id="rateNote" style="font-size:12px">五次简单节点的曲率变化率连续；绘图使用弧长采样，约束另由连续区间校验。</p><svg id="rateSvg" class="chart" viewBox="0 0 720 260" aria-label="曲率变化率与硬上限"></svg></div>
+  <!-- 采样点数据表 -->
+  <div class="card">
+    <details>
+      <summary>采样点数据表（逐点核对 x / y / 航向 / 曲率 / 弧长）</summary>
+      <div class="table-scroll" id="tableScroll" style="margin-top:10px"></div>
+    </details>
+  </div>
+
+</div>
+
+<script src="bundle.js"></script>
+<script>
+(function () {
+  "use strict";
+  var api = window.cpgen;
+  var root = document.querySelector(".viz-root");
+  function cssVar(n) { return getComputedStyle(root).getPropertyValue(n).trim(); }
+  function $(id) { return document.getElementById(id); }
+
+  // ---------- 视图（CAD 缩放/平移） ----------
+  var MAP = { xmin: -12, xmax: 12, ymin: -12, ymax: 12 };
+  var VB = 720;
+  var view = { originX: MAP.xmin, originY: MAP.ymax, scale: VB / (MAP.xmax - MAP.xmin) };
+  var BASE_SCALE = VB / (MAP.xmax - MAP.xmin);
+  var ARROW = 1.35, ARROW_HEAD = 0.38;
+
+  function resetView() { view.originX = MAP.xmin; view.originY = MAP.ymax; view.scale = BASE_SCALE; }
+  function w2s(wx, wy) { return { x: (wx - view.originX) * view.scale, y: (view.originY - wy) * view.scale }; }
+  function s2w(px, py) { return { x: view.originX + px / view.scale, y: view.originY - py / view.scale }; }
+  function w2css(wx, wy, rect) { var s = w2s(wx, wy); return { x: s.x / VB * rect.width, y: s.y / VB * rect.height }; }
+  function clientToViewBox(e) {
+    var rect = $("mapSvg").getBoundingClientRect();
+    return { px: (e.clientX - rect.left) / rect.width * VB, py: (e.clientY - rect.top) / rect.height * VB, rect: rect };
+  }
+  function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+
+  // ---------- 状态 ----------
+  var state = { start: null, goal: null, result: null, kMax: 0.5, preview: false, directControlPointMode: false };
+  var drag = null, drawing = null, panning = false, panLast = null;
+  var pathScreen = [];
+
+  // ---------- 主题 ----------
+  var themeBtns = Array.prototype.slice.call(document.querySelectorAll(".theme-ctl button"));
+  themeBtns.forEach(function (b) {
+    b.addEventListener("click", function () {
+      themeBtns.forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
+      b.setAttribute("aria-pressed", "true");
+      var t = b.getAttribute("data-theme-val");
+      if (t === "auto") document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", t);
+    });
+  });
+
+  // ---------- 配置 ----------
+  function num(id, d) { var v = parseFloat($(id).value); return isFinite(v) ? v : d; }
+  function snapOn() { return parseFloat($("snapStep").value) > 0; }
+  function snapVal(v) {
+    var s = parseFloat($("snapStep").value);
+    if (!(s > 0)) return v;
+    return Math.round(v / s) * s;
+  }
+  // 拖动/绘制期间的实时预览网格：数值小则跟手（4⁴=256 候选约 12ms），
+  // 松手后再用完整网格（gridN）精算出最终结果。
+  var PREVIEW_GRID = 4;
+  function readConfig(dist, gridOverride) {
+    var cfg = api.defaultConfig();
+    cfg.max_curvature = num("maxCurvature", 0.5);
+    cfg.sample_step = num("sampleStep", 0.05);
+    var n = gridOverride != null ? gridOverride : (parseInt($("gridN").value, 10) || 7);
+    cfg.grid.ds_count = n; cfg.grid.de_count = n; cfg.grid.dn_count = n;
+    cfg.grid.use_count = true;
+    cfg.cubic_bspline_basis_mode = parseInt($("basisMode").value, 10);
+    cfg.cubic_bspline_param_mode = parseInt($("paramMode").value, 10);
+    cfg.cubic_bspline_control_point_method = parseInt($("cpMethod").value, 10);
+    // 动态放宽切线长度上界：起终点距离变长时，固定的 ds_max/de_max=2.0 会让
+    // Hermite 切线投影越界导致无解。这里按距离的 60% 自动放宽（不小于默认 2.0）。
+    if (dist > 0) {
+      var relax = Math.max(2.0, dist * 0.6);
+      cfg.bounds.ds_max = relax;
+      cfg.bounds.de_max = relax;
+    }
+    return cfg;
+  }
+
+  // ---------- 工具 ----------
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(SVGNS, name);
+    if (attrs) for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function fmt(v, d) { d = d === undefined ? 3 : d; return v.toFixed(d); }
+  function degStr(rad) { return (rad * 180 / Math.PI).toFixed(1) + "°"; }
+  function lerpColor(c1, c2, t) {
+    var a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16);
+    var r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+    var g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+    var bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
+    return "rgb(" + r + "," + g + "," + bl + ")";
+  }
+  function niceNumber(x) {
+    if (x <= 0) return 1;
+    var mag = Math.pow(10, Math.floor(Math.log10(x)));
+    var norm = x / mag;
+    if (norm < 1.5) return 1 * mag;
+    if (norm < 3.5) return 2 * mag;
+    if (norm < 7.5) return 5 * mag;
+    return 10 * mag;
+  }
+  function niceStep(range, target) { return niceNumber(range / Math.max(1, target)); }
+  function ticks(min, max, target) {
+    var step = niceStep(max - min, target);
+    var out = [], v;
+    for (v = Math.ceil(min / step) * step; v <= max + step * 1e-6; v += step) out.push(v);
+    return out;
+  }
+  function svgPoint(svg, cx, cy) {
+    var pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy;
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+
+  // ---------- 图例 ----------
+  function renderMapLegend(kMax) {
+    var box = $("mapLegend");
+    clear(box);
+    function li(color, shape, label, extra) {
+      var s = document.createElement("span"); s.className = "li";
+      var d = document.createElement("span"); d.className = shape === "dot" ? "dot" : "sw";
+      d.style.background = extra || color;
+      var t = document.createElement("span"); t.textContent = label;
+      s.appendChild(d); s.appendChild(t); box.appendChild(s);
+    }
+    var ramp = document.createElement("span"); ramp.className = "li";
+    var r = document.createElement("span"); r.className = "ramp";
+    r.style.background = "linear-gradient(90deg," + cssVar("--curv-low") + "," + cssVar("--curv-high") + ")";
+    var rt = document.createElement("span"); rt.textContent = "|κ| 0 → " + fmt(kMax, 2);
+    ramp.appendChild(r); ramp.appendChild(rt); box.appendChild(ramp);
+    li(cssVar("--series-2"), "dot", "起点 S");
+    li(cssVar("--series-3"), "dot", "终点 E");
+    li(cssVar("--ink-muted"), "dot", "控制点");
+    li(cssVar("--ink-muted"), "sw", "控制多边形");
+  }
+  function renderCurvLegend() {
+    var box = $("curvLegend");
+    clear(box);
+    function li(color, shape, label) {
+      var s = document.createElement("span"); s.className = "li";
+      var d = document.createElement("span"); d.className = shape === "dot" ? "dot" : "sw";
+      d.style.background = color;
+      var t = document.createElement("span"); t.textContent = label;
+      s.appendChild(d); s.appendChild(t); box.appendChild(s);
+    }
+    li(cssVar("--series-1"), "sw", "曲率 κ");
+    li(cssVar("--series-2"), "sw", "上限 κ_max");
+  }
+
+  // ---------- 网格（随视图自适应） ----------
+  function drawGrid() {
+    var g = $("gridG");
+    clear(g);
+    var inkMuted = cssVar("--ink-muted"), grid = cssVar("--grid"), gridStrong = cssVar("--grid-strong"), axis = cssVar("--axis");
+    var step = niceNumber(52 / view.scale);
+    var major = step * 5;
+    var tickDigits = (Number(major.toPrecision(8)).toString().split(".")[1] || "").length;
+    $("gridScaleText").textContent = "每小格 " + Number(step.toPrecision(8)) + " m";
+    var x0 = view.originX, x1 = view.originX + VB / view.scale;
+    var y1 = view.originY, y0 = view.originY - VB / view.scale;
+    var i, sx, sy, isMajor, lab;
+
+    for (i = Math.ceil(x0 / step) * step; i <= x1 + step * 1e-6; i += step) {
+      isMajor = Math.abs(i / major - Math.round(i / major)) < 1e-9;
+      sx = w2s(i, 0).x;
+      el("line", { x1: sx, y1: 0, x2: sx, y2: VB, stroke: isMajor ? gridStrong : grid, "stroke-width": isMajor ? 1.2 : 1 }, g);
+    }
+    for (i = Math.ceil(y0 / step) * step; i <= y1 + step * 1e-6; i += step) {
+      isMajor = Math.abs(i / major - Math.round(i / major)) < 1e-9;
+      sy = w2s(0, i).y;
+      el("line", { x1: 0, y1: sy, x2: VB, y2: sy, stroke: isMajor ? gridStrong : grid, "stroke-width": isMajor ? 1.2 : 1 }, g);
+    }
+    // 坐标轴（若在视野内）
+    if (0 >= x0 && 0 <= x1) { sx = w2s(0, 0).x; el("line", { x1: sx, y1: 0, x2: sx, y2: VB, stroke: axis, "stroke-width": 1 }, g); }
+    if (0 >= y0 && 0 <= y1) { sy = w2s(0, 0).y; el("line", { x1: 0, y1: sy, x2: VB, y2: sy, stroke: axis, "stroke-width": 1 }, g); }
+    // 刻度标签（每 major 步，屏幕间距足够才标）
+    if (major * view.scale >= 44) {
+      for (i = Math.ceil(x0 / major) * major; i <= x1 + major * 1e-6; i += major) {
+        if (Math.abs(i) < 1e-9) continue;
+        sx = w2s(i, 0).x;
+        lab = el("text", { x: sx, y: VB - 4, "text-anchor": "middle", "font-size": 11, fill: inkMuted }, g);
+        lab.textContent = fmt(i, tickDigits) + " m";
+      }
+      for (i = Math.ceil(y0 / major) * major; i <= y1 + major * 1e-6; i += major) {
+        if (Math.abs(i) < 1e-9) continue;
+        sy = w2s(0, i).y;
+        lab = el("text", { x: 4, y: sy - 4, "text-anchor": "start", "font-size": 11, fill: inkMuted }, g);
+        lab.textContent = fmt(i, tickDigits) + " m";
+      }
+    }
+  }
+
+  // Fixed orientation/unit labels remain visible when the origin is off screen.
+  var mapAxes = el("g", { id: "mapAxisUnits", "pointer-events": "none" }, $("mapSvg"));
+  el("text", { x: VB - 12, y: 22, "text-anchor": "end", "font-size": 13, "font-weight": 600, fill: "var(--ink-secondary)" }, mapAxes).textContent = "X (m) →";
+  el("text", { x: 12, y: 22, "font-size": 13, "font-weight": 600, fill: "var(--ink-secondary)" }, mapAxes).textContent = "Y (m) ↑";
+
+  // ---------- 地图渲染 ----------
+  // 曲率渐变折线：把采样点按曲率量化到颜色档，连续同档点合并成一条 polyline，
+  // 元素数从「每点一条 line」降到「颜色档变化次数」，拖动重绘时快一个量级。
+  function drawGradientPath(g, pts, kMax) {
+    var lowC = cssVar("--curv-low"), highC = cssVar("--curv-high");
+    var BINS = 24;
+    var curBin = -1, acc = "";
+    function flush() {
+      if (acc) {
+        el("polyline", {
+          points: acc, fill: "none", stroke: lerpColor(lowC, highC, curBin / BINS),
+          "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round"
+        }, g);
+        acc = "";
+      }
+    }
+    for (var j = 0; j < pts.length; j++) {
+      var p0 = pts[j];
+      var t = Math.min(1, Math.abs(p0.curvature) / Math.max(kMax, 1e-9));
+      var bin = Math.round(t * BINS);
+      var a = w2s(p0.x, p0.y);
+      if (bin !== curBin) { flush(); curBin = bin; }
+      acc += (acc ? " " : "") + a.x.toFixed(2) + "," + a.y.toFixed(2);
+      pathScreen.push({ sx: a.x, sy: a.y, data: p0 });
+    }
+    flush();
+  }
+
+  function renderMap() {
+    var scene = $("sceneG"), markers = $("markersG"), preview = $("previewG");
+    clear(scene); clear(markers); clear(preview);
+    pathScreen = [];
+
+    var result = state.result;
+    var kMax = state.kMax || 0.5;
+    var cps = result && result.control_points ? result.control_points : [];
+    var pts = result && result.sampled_points ? result.sampled_points : [];
+
+    drawGradientPath(scene, pts, kMax);
+
+    if (cps.length >= 2) {
+      var poly = cps.map(function (p) { var s = w2s(p.x, p.y); return s.x + "," + s.y; }).join(" ");
+      el("polyline", { points: poly, fill: "none", stroke: cssVar("--ink-muted"), "stroke-width": 1, "stroke-opacity": 0.7, "stroke-dasharray": "4 3" }, scene);
+    }
+    cps.forEach(function (p, i) {
+      var s = w2s(p.x, p.y);
+      el("circle", { cx: s.x, cy: s.y, r: 4, fill: cssVar("--surface-1"), stroke: cssVar("--ink-muted"), "stroke-width": 1.5 }, scene);
+      if (i > 0 && i < cps.length - 1) {
+        var lab = el("text", { x: s.x + 6, y: s.y - 6, "font-size": 11, fill: cssVar("--ink-muted") }, scene);
+        lab.textContent = "P" + i;
+      }
+    });
+
+    if (state.start) drawMarker(markers, state.start, cssVar("--series-2"), "S");
+    if (state.goal) drawMarker(markers, state.goal, cssVar("--series-3"), "E");
+  }
+
+  function drawMarker(g, p, color, label) {
+    var s = w2s(p.x, p.y);
+    var arrowLength = 64 / view.scale;
+    var ex = p.x + Math.cos(p.yaw) * arrowLength, ey = p.y + Math.sin(p.yaw) * arrowLength;
+    var es = w2s(ex, ey);
+    var ah = 12 / view.scale;
+    var a1 = w2s(ex + Math.cos(p.yaw + Math.PI * 5 / 6) * ah, ey + Math.sin(p.yaw + Math.PI * 5 / 6) * ah);
+    var a2 = w2s(ex + Math.cos(p.yaw - Math.PI * 5 / 6) * ah, ey + Math.sin(p.yaw - Math.PI * 5 / 6) * ah);
+    el("line", { x1: s.x, y1: s.y, x2: es.x, y2: es.y, stroke: color, "stroke-width": 2.5 }, g);
+    el("polygon", { points: es.x + "," + es.y + " " + a1.x + "," + a1.y + " " + a2.x + "," + a2.y, fill: color }, g);
+    el("circle", { cx: s.x, cy: s.y, r: 8, fill: cssVar("--surface-1"), stroke: color, "stroke-width": 2.5 }, g);
+    el("circle", { cx: s.x, cy: s.y, r: 4, fill: color }, g);
+    var lab = el("text", { x: s.x + 11, y: s.y - 10, "font-size": 15, "font-weight": 700, fill: color }, g);
+    lab.textContent = label;
+    var yl = el("text", { x: s.x + 11, y: s.y + 9, "font-size": 11, fill: cssVar("--ink-secondary") }, g);
+    yl.textContent = Math.round(p.yaw * 180 / Math.PI) + "°";
+  }
+
+  // ---------- 橡皮筋预览 + 十字光标 ----------
+  function updatePreviewAndCursor(e) {
+    var cursorOn = $("showCursor").checked;
+    var cursorG = $("cursorG");
+    var preview = $("previewG");
+    clear(preview);
+    if (cursorOn) {
+      clear(cursorG);
+      var cb = clientToViewBox(e);
+      var cl = cssVar("--cursor-line");
+      el("line", { x1: cb.px, y1: 0, x2: cb.px, y2: VB, stroke: cl, "stroke-width": 1 }, cursorG);
+      el("line", { x1: 0, y1: cb.py, x2: VB, y2: cb.py, stroke: cl, "stroke-width": 1 }, cursorG);
+    } else {
+      clear(cursorG);
+    }
+    // 橡皮筋：只有起点时预览起点→鼠标
+    var previewLineFrom = null;
+    if (drawing) {
+      var dp = drawing.which === "start" ? state.start : state.goal;
+      if (dp) previewLineFrom = dp;
+    } else if (state.start && !state.goal && !drag) {
+      previewLineFrom = state.start;
+    }
+    if (previewLineFrom) {
+      var s = w2s(previewLineFrom.x, previewLineFrom.y);
+      var cb2 = clientToViewBox(e);
+      el("line", { x1: s.x, y1: s.y, x2: cb2.px, y2: cb2.py, stroke: cssVar("--ink-muted"), "stroke-width": 1, "stroke-dasharray": "5 4", "stroke-opacity": 0.7 }, preview);
+      el("circle", { cx: cb2.px, cy: cb2.py, r: 5, fill: "none", stroke: cssVar("--ink-muted"), "stroke-width": 1 }, preview);
+    }
+    // 状态栏坐标
+    var w = s2w(clientToViewBox(e).px, clientToViewBox(e).py);
+    var wx = snapOn() ? snapVal(w.x) : w.x;
+    var wy = snapOn() ? snapVal(w.y) : w.y;
+    $("coordsText").textContent = "X " + fmt(wx, 2) + " m   Y " + fmt(wy, 2) + " m" + (snapOn() ? "  · 捕捉 " + $("snapStep").value + " m" : "");
+  }
+  function hideCursor() { clear($("cursorG")); clear($("previewG")); }
+
+  // ---------- 读数 ----------
+  var VAR_LABELS = [["ds", "沿起点航向"], ["dn1", "P1 起点法向"], ["de", "沿终点航向"], ["dn2", "P2 终点法向"]];
+  function renderReadout() {
+    var result = state.result;
+    var dot = $("statusDot"), txt = $("statusText");
+    var grid = $("statGrid"), vars = $("varsGrid"), cp = $("cpList");
+    clear(grid); clear(vars); clear(cp);
+
+    if (state.directControlPointMode && result && !result.error_message) {
+      dot.className = "status-dot ok";
+      txt.textContent = "控制点曲线 · " + result.sampled_points.length + " 个采样点";
+      txt.style.color = cssVar("--good");
+      function directStat(label, value, unit) {
+        var s = document.createElement("div"); s.className = "stat";
+        var l = document.createElement("div"); l.className = "label"; l.textContent = label;
+        var v = document.createElement("div"); v.className = "value"; v.textContent = value;
+        if (unit) { var sm = document.createElement("small"); sm.textContent = " " + unit; v.appendChild(sm); }
+        s.appendChild(l); s.appendChild(v); grid.appendChild(s);
+      }
+      directStat("最大曲率 |κ|max", fmt(result.maximum_abs_curvature, 4), "1/m");
+      directStat("路径长度 L", fmt(result.best_path_length, 3), "m");
+      directStat("控制点数", String(result.control_points.length));
+      directStat("样条次数", "3");
+      directStat("曲率满足当前阈值", result.curvature_constraint_satisfied ? "是" : "否");
+      cp.innerHTML = "控制点：" + result.control_points.map(function (p, i) {
+        return "<code>P" + i + "=(" + fmt(p.x, 3) + ", " + fmt(p.y, 3) + ")</code>";
+      }).join(" · ");
+      return;
+    }
+    if (!state.start || !state.goal) {
+      dot.className = "status-dot idle";
+      txt.textContent = "等待输入（先点起点，再点终点）";
+      txt.style.color = cssVar("--ink-muted");
+      return;
+    }
+    if (!result || result.error_message) {
+      dot.className = "status-dot bad";
+      txt.textContent = "失败 · " + (result ? result.error_message : "无结果");
+      txt.style.color = cssVar("--critical");
+      return;
+    }
+    dot.className = "status-dot ok";
+    txt.textContent = (result.smooth_mode ? "通过数值区间验证 · " : "成功 · ") + result.sampled_points.length + " 个采样点" + (state.preview ? " · 实时预览（松手精算）" : "");
+    txt.style.color = cssVar("--good");
+
+    function stat(label, value, unit) {
+      var s = document.createElement("div"); s.className = "stat";
+      var l = document.createElement("div"); l.className = "label"; l.textContent = label;
+      var v = document.createElement("div"); v.className = "value"; v.textContent = value;
+      if (unit) { var sm = document.createElement("small"); sm.textContent = " " + unit; v.appendChild(sm); }
+      s.appendChild(l); s.appendChild(v); grid.appendChild(s);
+    }
+    stat("最大曲率 |κ|max", fmt(result.maximum_abs_curvature, 4), "1/m");
+    stat("路径长度 L", fmt(result.best_path_length, 3), "m");
+    if (result.smooth_mode) {
+      stat("样条次数", String(result.degree));
+      if(result.hermite_corridor_bound!==undefined)stat("Hermite 走廊验证上界",fmt(result.hermite_corridor_bound,4),"m");
+      stat("采样最大 |dκ/ds|", fmt(result.maximum_abs_rate, 6), "m⁻²");
+      stat("区间验证变化率上界", fmt(result.rate_bound, 6), "m⁻²");
+      stat("长度保守上界", fmt(result.length_upper_bound, 6), "m");
+      stat("控制点数", String(result.control_points.length));
+      stat("两端曲率", fmt(result.sampled_points[0].curvature, 6) + " / " + fmt(result.sampled_points[result.sampled_points.length-1].curvature, 6));
+      cp.textContent = result.verification + (result.search_stage==="osqp"?"；原 C++ OSQP 求解，最后一轮迭代 "+result.solver_iterations:result.search_stage==="hermite"?"；Hermite 局部优化找到可行解":result.search_stage==="detour"?"；绕行搜索找到可行解":"；直接搜索找到可行解") + "，求解入口次数 "+result.search_attempts+" 个。控制点：" + result.control_points.map(function(p,i){return "P"+i+" ("+fmt(p.x,4)+", "+fmt(p.y,4)+")";}).join(" · ");
+      return;
+    }
+    stat("归一化代价", fmt(result.best_cost, 4));
+    stat("评估候选", String(result.evaluated_candidate_count));
+    stat("可行候选", String(result.feasible_candidate_count));
+    stat("曲率满足", result.curvature_constraint_satisfied ? "是" : "否");
+
+    for (var i = 0; i < VAR_LABELS.length; i++) {
+      var d = document.createElement("div"); d.className = "var";
+      var l = document.createElement("div"); l.className = "label"; l.textContent = VAR_LABELS[i][0];
+      var v = document.createElement("div"); v.className = "value"; v.textContent = fmt(result.variables[i], 4);
+      d.appendChild(l); d.appendChild(v); vars.appendChild(d);
+    }
+    var parts = [];
+    result.control_points.forEach(function (p, idx) {
+      parts.push("P" + idx + " (" + fmt(p.x, 2) + ", " + fmt(p.y, 2) + ")");
+    });
+    var code = document.createElement("code");
+    code.textContent = "控制点： " + parts.join("  ");
+    cp.appendChild(code);
+  }
+
+  // ---------- 曲率图 ----------
+  var curvHit = null;
+  function renderCurvature() {
+    var svg = $("curvSvg");
+    clear(svg);
+    renderCurvLegend();
+    curvHit = null;
+    var result = state.result;
+    var pts = result && result.sampled_points ? result.sampled_points : [];
+    if (pts.length < 2) {
+      var c = el("text", { x: 360, y: 120, "text-anchor": "middle", class: "empty" }, svg);
+      c.textContent = "无曲率数据";
+      return;
+    }
+    var kMax = result.smooth_mode ? Math.max(result.maximum_abs_curvature, 0.001) : Math.max(state.kMax || 0.5, result.maximum_abs_curvature, 1e-6);
+    var W = 720, H = 260;
+    var M = { top: 18, right: 24, bottom: 34, left: 48 };
+    var pw = W - M.left - M.right, ph = H - M.top - M.bottom;
+    var sMax = pts[pts.length - 1].arc_length || 1;
+    var K = kMax * 1.15;
+    function sx(s) { return M.left + (s / sMax) * pw; }
+    function sy(k) { return M.top + ph / 2 - (k / K) * (ph / 2); }
+
+    var inkMuted = cssVar("--ink-muted"), grid = cssVar("--grid"), axis = cssVar("--axis");
+    ticks(0, sMax, 6).forEach(function (t) {
+      var gx = sx(t);
+      el("line", { x1: gx, y1: M.top, x2: gx, y2: H - M.bottom, stroke: grid, "stroke-width": 1 }, svg);
+      var lab = el("text", { x: gx, y: H - M.bottom + 16, "text-anchor": "middle", "font-size": 11, fill: inkMuted }, svg);
+      lab.textContent = fmt(t, t >= 10 ? 0 : 1);
+    });
+    ticks(-K, K, 6).forEach(function (t) {
+      var gy = sy(t);
+      el("line", { x1: M.left, y1: gy, x2: W - M.right, y2: gy, stroke: grid, "stroke-width": 1 }, svg);
+      var lab = el("text", { x: M.left - 6, y: gy + 4, "text-anchor": "end", "font-size": 11, fill: inkMuted }, svg);
+      lab.textContent = fmt(t, result.smooth_mode ? 4 : 2);
+    });
+    el("line", { x1: M.left, y1: M.top, x2: M.left, y2: H - M.bottom, stroke: axis, "stroke-width": 1 }, svg);
+    el("line", { x1: M.left, y1: H - M.bottom, x2: W - M.right, y2: H - M.bottom, stroke: axis, "stroke-width": 1 }, svg);
+    el("line", { x1: M.left, y1: sy(0), x2: W - M.right, y2: sy(0), stroke: grid, "stroke-width": 1 }, svg);
+
+    var poly = [];
+    var screen = [];
+    for (var i = 0; i < pts.length; i++) {
+      var x = sx(pts[i].arc_length), y = sy(pts[i].curvature);
+      poly.push(x + "," + y);
+      screen.push({ sx: x, sy: y, data: pts[i] });
+    }
+    el("polyline", { points: poly.join(" "), fill: "none", stroke: cssVar("--series-1"), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+
+    var lim = cssVar("--series-2");
+    var kUp = state.kMax || 0.5;
+    if(kUp<=K){
+      el("line", { x1: M.left, y1: sy(kUp), x2: W - M.right, y2: sy(kUp), stroke: lim, "stroke-width": 1 }, svg);
+      el("line", { x1: M.left, y1: sy(-kUp), x2: W - M.right, y2: sy(-kUp), stroke: lim, "stroke-width": 1 }, svg);
+    }
+    var lab = el("text", { x: W - M.right - 4, y: kUp<=K?sy(kUp)-6:14, "text-anchor": "end", "font-size": 11, fill: lim }, svg);
+    lab.textContent = "|κ| 上限 " + fmt(kUp, 2) + (kUp>K?"（图外；纵轴自动缩放）":"");
+
+    curvHit = { screen: screen, svg: svg };
+  }
+
+  // ---------- 数据表 ----------
+  function renderTable() {
+    var box = $("tableScroll");
+    clear(box);
+    var pts = state.result && state.result.sampled_points ? state.result.sampled_points : [];
+    if (!pts.length) { box.textContent = "无采样点"; return; }
+    var table = document.createElement("table");
+    table.className = "data";
+    var thead = document.createElement("thead");
+    var tr = document.createElement("tr");
+    ["#", "x (m)", "y (m)", "yaw (°)", "κ (1/m)", "s (m)", "dκ/ds (m⁻²)"].forEach(function (h) {
+      var th = document.createElement("th"); th.textContent = h; tr.appendChild(th);
+    });
+    thead.appendChild(tr); table.appendChild(thead);
+    var tbody = document.createElement("tbody");
+    var step = Math.max(1, Math.floor(pts.length / 500));
+    for (var i = 0; i < pts.length; i += step) {
+      var p = pts[i];
+      var r = document.createElement("tr");
+      [String(i), fmt(p.x, 3), fmt(p.y, 3), fmt(p.yaw * 180 / Math.PI, 1), fmt(p.curvature, 4), fmt(p.arc_length, 3), Number.isFinite(p.curvature_rate)?fmt(p.curvature_rate,6):"—"]
+        .forEach(function (v) { var td = document.createElement("td"); td.textContent = v; r.appendChild(td); });
+      tbody.appendChild(r);
+    }
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  // ---------- 曲率图十字线 ----------
+  function nearestByX(list, x) {
+    var best = list[0], bd = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var d = Math.abs(list[i].sx - x);
+      if (d < bd) { bd = d; best = list[i]; }
+    }
+    return best;
+  }
+  function tipRow(tip, lab, val) {
+    var tr = document.createElement("tr");
+    var td1 = document.createElement("td"); td1.className = "t-lab"; td1.textContent = lab;
+    var td2 = document.createElement("td"); td2.textContent = val;
+    tr.appendChild(td1); tr.appendChild(td2);
+    tip.appendChild(tr);
+  }
+  (function () {
+    var svg = $("curvSvg"), wrap = $("curvWrap"), tip = $("curvTip");
+    svg.addEventListener("mousemove", function (e) {
+      if (!curvHit) return;
+      var p = svgPoint(svg, e.clientX, e.clientY);
+      var np = nearestByX(curvHit.screen, p.x);
+      var cross = svg.querySelector(".crosshair");
+      if (!cross) {
+        cross = el("g", { class: "crosshair" }, svg);
+        el("line", { class: "cv", stroke: cssVar("--ink-muted"), "stroke-width": 1 }, cross);
+        el("line", { class: "ch", stroke: cssVar("--ink-muted"), "stroke-width": 1 }, cross);
+        el("circle", { class: "cd", r: 3.5, fill: cssVar("--surface-1"), stroke: cssVar("--series-1"), "stroke-width": 2 }, cross);
+      }
+      var vb = svg.viewBox.baseVal;
+      var cv = cross.querySelector(".cv"), ch = cross.querySelector(".ch"), cd = cross.querySelector(".cd");
+      cv.setAttribute("x1", np.sx); cv.setAttribute("x2", np.sx); cv.setAttribute("y1", 0); cv.setAttribute("y2", vb.height);
+      ch.setAttribute("x1", 0); ch.setAttribute("x2", vb.width); ch.setAttribute("y1", np.sy); ch.setAttribute("y2", np.sy);
+      cd.setAttribute("cx", np.sx); cd.setAttribute("cy", np.sy);
+      tip.hidden = false;
+      clear(tip);
+      var t = document.createElement("table");
+      tipRow(tip, "s", fmt(np.data.arc_length, 3));
+      tipRow(tip, "κ", fmt(np.data.curvature, 4));
+      var rect = wrap.getBoundingClientRect();
+      var tx = e.clientX - rect.left + 14, ty = e.clientY - rect.top + 14;
+      if (tx + 170 > rect.width) tx = e.clientX - rect.left - 180;
+      if (ty + 80 > rect.height) ty = rect.height - 90;
+      tip.style.left = tx + "px"; tip.style.top = ty + "px";
+    });
+    svg.addEventListener("mouseleave", function () {
+      tip.hidden = true;
+      var cross = svg.querySelector(".crosshair");
+      if (cross) cross.parentNode.removeChild(cross);
+    });
+  })();
+
+  // ---------- 地图交互 ----------
+  (function () {
+    var svg = $("mapSvg");
+    var tip = $("mapTip"), wrap = $("mapWrap");
+
+    function hitTest(e) {
+      var rect = svg.getBoundingClientRect();
+      function tipPos(p) { return w2css(p.x + Math.cos(p.yaw) * 64/view.scale, p.y + Math.sin(p.yaw) * 64/view.scale, rect); }
+      function bodyPos(p) { return w2css(p.x, p.y, rect); }
+      if (state.start) {
+        var t = tipPos(state.start);
+        if (dist2(e.clientX, e.clientY, rect.left + t.x, rect.top + t.y) < 12 * 12) return { kind: "rotate", which: "start" };
+        var b = bodyPos(state.start);
+        if (dist2(e.clientX, e.clientY, rect.left + b.x, rect.top + b.y) < 16 * 16) return { kind: "move", which: "start" };
+      }
+      if (state.goal) {
+        var t2 = tipPos(state.goal);
+        if (dist2(e.clientX, e.clientY, rect.left + t2.x, rect.top + t2.y) < 12 * 12) return { kind: "rotate", which: "goal" };
+        var b2 = bodyPos(state.goal);
+        if (dist2(e.clientX, e.clientY, rect.left + b2.x, rect.top + b2.y) < 16 * 16) return { kind: "move", which: "goal" };
+      }
+      return { kind: "place" };
+    }
+    function updateStep() {
+      var txt = $("stepText");
+      if (!state.start) txt.textContent = "第 1 步：按住并拖动，画出起点 S 与方向箭头（单击=默认朝右 0°）";
+      else if (!state.goal) txt.textContent = "第 2 步：按住并拖动，画出终点 E 与方向箭头（单击=默认顺来向）";
+      else txt.textContent = "已生成：按住箭头尖端拖动可改航向 · 拖圆点移动 · 点空白重画 · 中键平移 · 滚轮缩放 · 右键撤销";
+    }
+    function setMode(t) { $("modeText").textContent = t; }
+
+    svg.addEventListener("mousedown", function (e) {
+      if (e.button === 1) { // 中键平移
+        e.preventDefault();
+        panning = true; panLast = { x: e.clientX, y: e.clientY };
+        setMode("平移");
+        return;
+      }
+      if (e.button !== 0) return;
+      var cb = clientToViewBox(e);
+      var hit = hitTest(e);
+      if (hit.kind === "rotate") { drag = { kind: "rotate", which: hit.which }; }
+      else if (hit.kind === "move") { drag = { kind: "move", which: hit.which }; }
+      else {
+        var w = s2w(cb.px, cb.py);
+        var px = snapOn() ? snapVal(w.x) : w.x;
+        var py = snapOn() ? snapVal(w.y) : w.y;
+        if (!state.start) {
+          state.start = { x: px, y: py, yaw: 0 };
+          drawing = { which: "start" };
+        } else if (!state.goal) {
+          // 终点默认航向 = 从起点指向终点（顺着来向），拖动可改
+          state.goal = { x: px, y: py, yaw: Math.atan2(py - state.start.y, px - state.start.x) };
+          drawing = { which: "goal" };
+        } else {
+          // 起终点都已存在：点击空白 = 重新开始（放下新起点）
+          state.start = { x: px, y: py, yaw: 0 };
+          state.goal = null;
+          drawing = { which: "start" };
+        }
+      }
+      e.preventDefault();
+      updateStep();
+      run();
+    });
+
+    window.addEventListener("mousemove", function (e) {
+      if (panning) {
+        var dx = e.clientX - panLast.x, dy = e.clientY - panLast.y;
+        var rect = svg.getBoundingClientRect();
+        var k = VB / rect.width;
+        view.originX -= dx * k / view.scale;
+        view.originY += dy * k / view.scale;
+        panLast = { x: e.clientX, y: e.clientY };
+        drawGrid(); renderMap();
+        return;
+      }
+      if (drawing) {
+        // 绘制中：按住拖动，方向 = 点 → 光标
+        var cb = clientToViewBox(e);
+        var w = s2w(cb.px, cb.py);
+        var p = drawing.which === "start" ? state.start : state.goal;
+        if (p) {
+          var ang = Math.atan2(w.y - p.y, w.x - p.x);
+          if (e.shiftKey) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+          p.yaw = ang;
+        }
+        updatePreviewAndCursor(e);
+        scheduleRun();
+        return;
+      }
+      if (drag) {
+        var cb = clientToViewBox(e);
+        var w = s2w(cb.px, cb.py);
+        var p = drag.which === "start" ? state.start : state.goal;
+        if (!p) return;
+        if (drag.kind === "rotate") {
+          var ang = Math.atan2(w.y - p.y, w.x - p.x);
+          if (e.shiftKey) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+          p.yaw = ang;
+        } else {
+          p.x = snapOn() ? snapVal(w.x) : w.x;
+          p.y = snapOn() ? snapVal(w.y) : w.y;
+        }
+        updatePreviewAndCursor(e);
+        scheduleRun();
+        return;
+      }
+      updatePreviewAndCursor(e);
+      // 路径悬停提示
+      var rect = svg.getBoundingClientRect();
+      var vx = (e.clientX - rect.left) / rect.width * VB;
+      var vy = (e.clientY - rect.top) / rect.height * VB;
+      var best = null, bd = 20 * 20;
+      for (var i = 0; i < pathScreen.length; i++) {
+        var d = dist2(pathScreen[i].sx, pathScreen[i].sy, vx, vy);
+        if (d < bd) { bd = d; best = pathScreen[i].data; }
+      }
+      if (best) {
+        tip.hidden = false;
+        clear(tip);
+        var t = document.createElement("table");
+        tipRow(tip, "x", fmt(best.x, 3));
+        tipRow(tip, "y", fmt(best.y, 3));
+        tipRow(tip, "yaw", degStr(best.yaw));
+        tipRow(tip, "|κ|", fmt(Math.abs(best.curvature), 4));
+        tipRow(tip, "s", fmt(best.arc_length, 3));
+        var wr = wrap.getBoundingClientRect();
+        var tx = e.clientX - wr.left + 14, ty = e.clientY - wr.top + 14;
+        if (tx + 170 > wr.width) tx = e.clientX - wr.left - 180;
+        if (ty + 110 > wr.height) ty = wr.height - 120;
+        tip.style.left = tx + "px"; tip.style.top = ty + "px";
+      } else {
+        tip.hidden = true;
+      }
+    });
+
+    window.addEventListener("mouseup", function () {
+      if (panning) { panning = false; panLast = null; updateStep(); return; }
+      if (drag) { drag = null; updateStep(); run(); return; }
+      if (drawing) { drawing = null; updateStep(); run(); return; }
+    });
+
+    svg.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      var cb = clientToViewBox(e);
+      var before = s2w(cb.px, cb.py);
+      var factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      view.scale = Math.min(600, Math.max(6, view.scale * factor));
+      view.originX = before.x - cb.px / view.scale;
+      view.originY = before.y + cb.py / view.scale;
+      drawGrid(); renderMap();
+      $("zoomText").textContent = "缩放 " + Math.round(view.scale / BASE_SCALE * 100) + "%";
+    }, { passive: false });
+
+    svg.addEventListener("contextmenu", function (e) { e.preventDefault(); undo(); });
+    svg.addEventListener("mouseleave", function () {
+      hideCursor();
+      tip.hidden = true;
+      $("coordsText").textContent = "X —  Y —";
+    });
+
+    window.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        if (drawing) {
+          if (drawing.which === "goal") { state.goal = null; }
+          else { state.start = null; state.goal = null; }
+          drawing = null;
+          updateStep();
+          run();
+        } else if (drag || panning) {
+          drag = null; panning = false; panLast = null; run();
+        } else {
+          undo();
+        }
+      }
+    });
+
+    function undo() {
+      if (state.goal) { state.goal = null; }
+      else if (state.start) { state.start = null; }
+      updateStep();
+      run();
+    }
+  })();
+
+  // ---------- 生成 ----------
+  var runTimer = null;
+  var smoothWorker = null, solveVersion = 0, solveTimeout = null;
+  function stopWorker(){clearTimeout(solveTimeout);solveTimeout=null;if(smoothWorker){smoothWorker.terminate();smoothWorker=null;}$("stopSolve").disabled=true;}
+  $("stopSolve").addEventListener("click",function(){++solveVersion;stopWorker();clearTimeout(runTimer);clearTimeout(debounce);state.result={status:"not_found",error_message:"搜索已停止；这不表示无解。",sampled_points:[]};refreshResults();});
+  function renderRate() {
+    var svg=$("rateSvg"); clear(svg);
+    var r=state.result, segments=r&&r.rate_segments;
+    if(!segments||!segments.length){el("text",{x:360,y:120,"text-anchor":"middle",class:"empty"},svg).textContent="变化率优化通过后显示";return;}
+    var limit=Number($("maxRate").value),K=Math.max(limit,r.maximum_abs_rate)*1.2,L=r.best_path_length;
+    function sx(s){return 60+s/L*630;} function sy(k){return 128-k/K*105;}
+    ticks(0,L,6).forEach(function(t){el("line",{x1:sx(t),y1:20,x2:sx(t),y2:233,stroke:cssVar("--grid")},svg);el("text",{x:sx(t),y:250,"font-size":11,"text-anchor":"middle",fill:cssVar("--ink-muted")},svg).textContent=fmt(t,2);});
+    ticks(-K,K,6).forEach(function(t){el("line",{x1:60,y1:sy(t),x2:690,y2:sy(t),stroke:cssVar("--grid")},svg);el("text",{x:55,y:sy(t)+4,"font-size":11,"text-anchor":"end",fill:cssVar("--ink-muted")},svg).textContent=fmt(t,3);});
+    [-limit,limit].forEach(function(t){el("line",{x1:60,y1:sy(t),x2:690,y2:sy(t),stroke:cssVar("--critical"),"stroke-dasharray":"5 4"},svg);});
+    segments.forEach(function(seg){el("polyline",{points:seg.map(function(p){return sx(p.arc_length)+","+sy(p.curvature_rate);}).join(" "),fill:"none",stroke:cssVar("--series-3"),"stroke-width":2},svg);});
+    el("text",{x:690,y:16,"text-anchor":"end","font-size":11,fill:cssVar("--critical")},svg).textContent="硬上限 ±"+limit+" m⁻² · 横轴弧长 s (m)";
+  }
+  function refreshResults(){renderMapLegend(state.kMax||.5);renderMap();renderReadout();renderCurvature();renderTable();renderRate();}
+  function syncPose(){if(!state.start||!state.goal||/^pose[SG][XYA]$/.test(document.activeElement&&document.activeElement.id||""))return;["SX","SY","SA","GX","GY","GA"].forEach(function(key,i){var p=i<3?state.start:state.goal;$("pose"+key).value=String(i%3===0?p.x:i%3===1?p.y:p.yaw*180/Math.PI);});}
+  function fitCurrent(){
+    var pts=state.result&&state.result.control_points||[state.start,state.goal].filter(Boolean);if(!pts.length)return;
+    var xs=pts.map(function(p){return p.x;}),ys=pts.map(function(p){return p.y;});
+    var minx=Math.min.apply(null,xs),maxx=Math.max.apply(null,xs),miny=Math.min.apply(null,ys),maxy=Math.max.apply(null,ys);
+    var span=Math.max(maxx-minx,maxy-miny,1)*1.6;view.scale=VB/span;view.originX=(minx+maxx-span)/2;view.originY=(miny+maxy+span)/2;drawGrid();renderMap();$("zoomText").textContent="缩放 "+Math.round(view.scale/BASE_SCALE*100)+"%";
+  }
+  function scheduleRun() {
+    clearTimeout(runTimer);
+    runTimer = setTimeout(function () { run(true); }, 40);
+  }
+  function run(preview) {
+    clearTimeout(debounce);
+    clearTimeout(runTimer);
+    var version=++solveVersion; stopWorker();
+    state.directControlPointMode = false;
+    state.preview = !!preview;
+    if($("plannerMode").value==="smooth") {
+      state.result=null; state.kMax=Number($("maxCurvature").value); refreshResults(); syncPose();
+      if(!state.start||!state.goal)return;
+      $("statusText").textContent="正在寻找可行 B 样条（必要时尝试绕行），并验证曲率和变化率…";
+      var options={hermiteSeed:$("hermiteSeed").value==="true",degree:Number($("splineDegree").value),maxRate:Number($("maxRate").value),maxCurvature:state.kMax,sampleStep:Number($("sampleStep").value),controlPointCount:Number($("controlCount").value),iterations:10,nativeConfig:{constraints:{position_corridor_margin:Number($("corridorMargin").value),max_sequential_convexification_iterations:Number($("scpIterations").value)},osqp:{max_iter:Number($("osqpIterations").value)}}};
+      var start=Object.assign({},state.start),goal=Object.assign({},state.goal);
+      function accept(result){if(version!==solveVersion)return;stopWorker();state.result=result;refreshResults();if(!preview&&result.status==="verified"&&result.search_stage==="detour")fitCurrent();}
+      function fallback(){accept({status:"not_found",error_message:"后台计算线程启动失败，已停止以避免页面卡死。请通过本地 HTTP 地址打开并刷新页面。",sampled_points:[]});}
+      try {
+        smoothWorker=new Worker("smooth-worker.js");
+        $("stopSolve").disabled=false;
+        solveTimeout=setTimeout(function(){if(version!==solveVersion)return;accept({status:"not_found",error_message:"已达到 5 秒搜索预算，后台计算已停止。未找到可行解，不代表短距离无解。",sampled_points:[]});},5000);
+        smoothWorker.onmessage=function(e){if(version!==solveVersion)return;smoothWorker.terminate();smoothWorker=null;accept(e.data.result||{error_message:e.data.error,sampled_points:[]});};
+        smoothWorker.onerror=function(e){e.preventDefault();if(version!==solveVersion)return;smoothWorker.terminate();smoothWorker=null;fallback();};
+        smoothWorker.postMessage({start:start,goal:goal,options:options});
+      }catch(e){fallback();}
+      return;
+    }
+    if (!state.start || !state.goal) { state.result = null; }
+    else {
+      var dist = Math.hypot(state.goal.x - state.start.x, state.goal.y - state.start.y);
+      var cfg = readConfig(dist, preview ? PREVIEW_GRID : null);
+      state.result = api.generatePath(
+        { x: state.start.x, y: state.start.y, yaw: state.start.yaw, forward: true },
+        { x: state.goal.x, y: state.goal.y, yaw: state.goal.yaw, forward: true },
+        cfg
+      );
+      state.kMax = cfg.max_curvature;
+    }
+    renderMapLegend(state.kMax || 0.5);
+    renderMap();
+    renderReadout();
+    // 拖动预览态跳过曲率图与数据表（DOM 大户），松手精算时再一次性重建
+    if (!preview) {
+      renderCurvature();
+      renderTable();
+      renderRate();
+    }
+  }
+
+  function parseControlPointsJson(text) {
+    var data = JSON.parse(text);
+    var raw = Array.isArray(data) ? data : data && data.control_points;
+    if (!Array.isArray(raw)) throw new Error("JSON 顶层应为控制点数组，或包含 control_points 数组");
+    var points = raw.map(function (point, index) {
+      var x = Array.isArray(point) ? Number(point[0]) : Number(point && point.x);
+      var y = Array.isArray(point) ? Number(point[1]) : Number(point && point.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("第 " + index + " 个控制点缺少有效的 x/y 数值");
+      return { x: x, y: y };
+    });
+    if (points.length < 4) throw new Error("三次 B 样条至少需要 4 个控制点");
+    return { points: points, knots: !Array.isArray(data) && Array.isArray(data.knot_vector) ? data.knot_vector.map(Number) : null };
+  }
+  function generateFromControlPointJson() {
+    ++solveVersion; stopWorker(); clearTimeout(runTimer);
+    var message = $("jsonMessage");
+    message.className = "json-message";
+    try {
+      var parsed = parseControlPointsJson($("controlPointsJson").value);
+      var cfg = readConfig(0, null);
+      var mode = api.bsplineBasisModeFromInt(parseInt($("basisMode").value, 10));
+      var paramMode = api.bsplineParamModeFromInt(parseInt($("paramMode").value, 10));
+      var curve = new api.BsplineCurve(cfg.sample_step, 3, paramMode, mode, api.BsplineControlPointMethod.Direct);
+      var knots = parsed.knots || curve.makeKnotVector(parsed.points);
+      if (knots.length !== parsed.points.length + 4) throw new Error("节点矢量长度必须等于控制点数 + 4");
+      for (var i = 0; i < knots.length; i++) {
+        if (!Number.isFinite(knots[i]) || (i > 0 && knots[i] < knots[i - 1])) throw new Error("节点矢量必须是有限且非递减的数值序列");
+      }
+      var samples = curve.sampleByArcLength(parsed.points, knots);
+      if (samples.length < 2) throw new Error("无法生成有效曲线，请检查控制点或节点矢量");
+      var maxCurvature = curve.maximumAbsCurvature(parsed.points, knots, cfg.curvature_sample_count);
+      state.start = { x: parsed.points[0].x, y: parsed.points[0].y, yaw: samples[0].yaw };
+      state.goal = { x: parsed.points[parsed.points.length - 1].x, y: parsed.points[parsed.points.length - 1].y, yaw: samples[samples.length - 1].yaw };
+      state.kMax = cfg.max_curvature;
+      state.directControlPointMode = true;
+      state.result = {
+        variables: [], control_points: parsed.points, knot_vector: knots, sampled_points: samples,
+        maximum_abs_curvature: maxCurvature, best_path_length: samples[samples.length - 1].arc_length,
+        best_smoothness_cost: 0, best_normalized_path_length: 0, best_normalized_smoothness_cost: 0,
+        best_cost: 0, evaluated_candidate_count: 0, feasible_candidate_count: 0,
+        curvature_constraint_satisfied: cfg.max_curvature <= 0 || maxCurvature <= cfg.max_curvature + 1e-9,
+        error_message: ""
+      };
+      message.textContent = "曲线已生成";
+      $("stepText").textContent = "JSON 控制点曲线 · 可拖动地图缩放和平移";
+      refreshResults();
+    } catch (error) {
+      message.className = "json-message bad";
+      message.textContent = error && error.message ? error.message : String(error);
+    }
+  }
+  $("generateFromJsonBtn").addEventListener("click", generateFromControlPointJson);
+  $("copyJsonExampleBtn").addEventListener("click", function () {
+    var example = '{\n  "control_points": [[-5, 0], [-2, 0], [2, 3], [5, 3]]\n}';
+    $("controlPointsJson").value = example;
+    $("jsonMessage").textContent = "示例已载入";
+  });
+
+  // ---------- 预设 / 随机 / 清空 / 适应窗口 ----------
+  var PRESETS = {
+    short: {sx:0,sy:0,sa:0,gx:1,gy:0,ga:0},
+    gentle: {sx:0,sy:0,sa:0,gx:2,gy:0.005,ga:0},
+    straight: { sx: -5, sy: 0, sa: 0, gx: 5, gy: 0, ga: 0 },
+    turn:     { sx: -5, sy: -5, sa: 0, gx: 5, gy: 5, ga: 90 },
+    s:        { sx: -6, sy: -1.5, sa: 0, gx: 6, gy: 1.5, ga: 0 },
+    uturn:    { sx: -3, sy: 0, sa: 0, gx: 3, gy: 0, ga: 180 },
+    skew:     { sx: -5, sy: -4, sa: 30, gx: 4, gy: 3, ga: -30 }
+  };
+  function setPreset(p) {
+    state.start = { x: p.sx, y: p.sy, yaw: p.sa * Math.PI / 180 };
+    state.goal = { x: p.gx, y: p.gy, yaw: p.ga * Math.PI / 180 };
+  }
+  Array.prototype.slice.call(document.querySelectorAll("[data-preset]")).forEach(function (b) {
+    b.addEventListener("click", function () {
+      setPreset(PRESETS[b.getAttribute("data-preset")]);
+      $("stepText").textContent = "拖动箭头调航向 · 拖动圆点移动 · 中键平移 · 滚轮缩放";
+      run();
+      fitCurrent();
+    });
+  });
+  $("randomBtn").addEventListener("click", function () {
+    var r = function (a, b) { return a + Math.random() * (b - a); };
+    state.start = { x: r(-8, 8), y: r(-8, 8), yaw: r(-Math.PI, Math.PI) };
+    state.goal = { x: r(-8, 8), y: r(-8, 8), yaw: r(-Math.PI, Math.PI) };
+    $("stepText").textContent = "拖动箭头调航向 · 拖动圆点移动";
+    run();
+  });
+  $("resetBtn").addEventListener("click", function () {
+    state.start = null; state.goal = null; state.result = null;
+    $("stepText").textContent = "第 1 步：点击地图放置起点 S";
+    run();
+  });
+  $("fitBtn").addEventListener("click", function () {
+    fitCurrent();
+  });
+
+  // 参数变化即时重新生成（防抖）
+  var debounce = null;
+  ["corridorMargin","scpIterations","osqpIterations","plannerMode", "hermiteSeed", "splineDegree", "maxRate", "controlCount", "maxCurvature", "sampleStep", "gridN", "basisMode", "paramMode", "cpMethod"].forEach(function (id) {
+    $(id).addEventListener("input", function () {
+      clearTimeout(debounce);
+      debounce = setTimeout(run, 160);
+    });
+  });
+  function updateModeControls(){var smooth=$("plannerMode").value==="smooth";["gridN","basisMode","paramMode","cpMethod"].forEach(function(id){$(id).disabled=smooth;});["maxRate","controlCount","splineDegree","hermiteSeed"].forEach(function(id){$(id).disabled=!smooth;});$("smoothHint").hidden=!smooth;}
+  $("plannerMode").addEventListener("change",updateModeControls);updateModeControls();
+  $("applyPose").addEventListener("click",function(){var a=["SX","SY","SA","GX","GY","GA"].map(function(k){var v=$("pose"+k).value;return v.trim()?Number(v):NaN;});if(!a.every(Number.isFinite)){$("poseError").textContent="请输入完整、有限的位置和角度数值";return;}$("poseError").textContent="";state.start={x:a[0],y:a[1],yaw:a[2]*Math.PI/180};state.goal={x:a[3],y:a[4],yaw:a[5]*Math.PI/180};run();fitCurrent();});
+
+  // ---------- 初始化 ----------
+  drawGrid();
+  run();
+
+  // 调试钩子（无副作用，供无头测试/排障）
+  window.__cpgen_test = {
+    setState: function (s, g) { state.start = s; state.goal = g; run(); },
+    getState: function () { return state; },
+    run: run
+  };
+})();
+</script>
+</body>
+</html>

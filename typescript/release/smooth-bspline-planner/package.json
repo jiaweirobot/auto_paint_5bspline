@@ -1,0 +1,51 @@
+{
+  "name": "smooth-bspline-planner",
+  "version": "2.3.0",
+  "description": "Original Hermite quintic C++ generator compiled with OSQP to WebAssembly",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./planner": {
+      "types": "./dist/planner.d.ts",
+      "import": "./dist/planner.mjs",
+      "require": "./dist/planner.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.mjs",
+      "require": "./dist/client.js"
+    },
+    "./dist/*": "./dist/*"
+  },
+  "files": [
+    "dist",
+    "src",
+    "FRONTEND_API.md",
+    "control-points-example.html",
+    "curve-diagnostics.mjs",
+    "README.md",
+    "TECHNICAL_DESIGN.md",
+    "UPDATE_2_0.md",
+    "THIRD_PARTY_NOTICES.md",
+    "PORT_VALIDATION.md",
+    "native",
+    "example.html",
+    "serve.py",
+    "tsconfig.json",
+    "tsconfig.planner.json",
+    "build.cjs"
+  ],
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "esbuild": "^0.21.5"
+  }
+}

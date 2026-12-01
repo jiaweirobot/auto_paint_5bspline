@@ -1,0 +1,72 @@
+six_param_bspline_osqp_generator_demo:
+  ros__parameters:
+    # 起点位姿。yaw_deg 使用角度制，forward=false 时航向约束会反向。
+    start:
+      x: 7.5235
+      y: -3.5
+      yaw_deg: 180.0
+      forward: true
+
+    # 终点位姿。三次 clamped B-spline 会硬通过起点和终点。
+    goal:
+      x: 5.995
+      y: -1.577
+      yaw_deg: 90.0
+      forward: true
+
+    # 6 个优化变量的边界：
+    # ds/de 控制起终点切向控制柄长度；
+    # dt2/dt3 控制中间控制点沿起终点连线方向的位置；
+    # dn2/dn3 控制中间控制点相对起终点连线法向的偏移。
+    bounds:
+      ds_min: 0.2
+      ds_max: 2.0
+      de_min: 0.2
+      de_max: 2.0
+      dt2_min: 0.05
+      dt2_max_ratio: 1.0
+      dt3_min: 0.05
+      dt3_max_ratio: 1.0
+      # dn2/dn3 的绝对值上限，等价于控制点最大法向偏移。
+      normal_offset_max: 1.0
+
+    # 二次目标权重。reference 让变量靠近初值，差分项让控制多边形更平滑。
+    objective:
+      weight_reference: 0.0
+      weight_first_difference: 1.0
+      weight_second_difference: 100.0
+      weight_third_difference: 10.0
+      weight_normal_offset: 1.0
+      regularization: 0.00000001
+
+    # 最大曲率通过序列线性化加入 OSQP，并在求解后重新采样校验。
+    constraints:
+      max_curvature: 5.0
+      curvature_sample_count: 41
+      max_sequential_convexification_iterations: 5
+
+    # 轨迹输出采样间距和 CSV 保存路径。
+    output:
+      sample_step: 0.05
+      csv_path: /tmp/six_param_bspline_osqp_generator/demo.csv
+
+    # Cubic B-spline 后端配置，字段和 bspline_control_point_generator 保持一致。
+    cubic_bspline_osqp:
+      # true 表示使用独立的 bspline_curve.cpp 后端生成节点向量、采样点和曲率。
+      enabled: true
+      # 初始控制点参数化：0=均匀，1=向心，2=弦长；control_point_method=0 时不生效。
+      param_mode: 1
+      # B-spline 节点/基函数模式：0=uniform open，1=uniform clamped，2=non-uniform clamped，3=quasi-uniform。
+      # 需要严格保持起终点位置和航向时，建议使用 1/2/3，不建议使用 0。
+      basis_mode: 3
+      # 控制点生成：0=直接使用 OSQP 优化后的控制点，1=插值求控制点，2=逼近求控制点。
+      # 本功能包的 6 个变量本身就是控制点参数，默认建议保持 0。
+      control_point_method: 0
+
+    # OSQP 求解器参数。
+    osqp:
+      max_iter: 2000
+      time_limit: 0.0
+      verbose: false
+      scaled_termination: true
+      warm_start: true

@@ -1,0 +1,36 @@
+const assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE});try{
+ const page=await browser.newPage({viewport:{width:1350,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://localhost:8000/index.html');
+ const ready=()=>page.waitForFunction(()=>window.__cpgen_test.getState().result?.status==='verified');
+ assert.equal(await page.inputValue('#maxRate'),'5.0');assert.equal(await page.inputValue('#maxCurvature'),'5.0');
+ assert.equal(await page.inputValue('#splineDegree'),'5');assert.equal(await page.inputValue('#controlCount'),'10');
+ await page.click('[data-preset=short]');await ready();
+ assert.match(await page.locator('#statGrid').innerText(),/1.000/);
+ assert.ok(await page.locator('#rateSvg polyline').count()>0);assert.ok(await page.locator('#tableScroll tbody tr').count()>50);
+ await page.fill('#sampleStep','0.1');
+ await page.waitForFunction(()=>{const r=window.__cpgen_test.getState().result;return r?.status==='verified'&&r.sampled_points.length<15;});
+ await page.fill('#maxRate','-1');await page.waitForFunction(()=>window.__cpgen_test.getState().result?.status==='invalid');
+ await page.fill('#maxRate','5');await ready();
+ await page.fill('#corridorMargin','0.7');await page.selectOption('#controlCount','12');
+ await page.waitForFunction(()=>{const r=window.__cpgen_test.getState().result;return r?.status==='verified'&&r.control_points.length===12&&r.effective_config.constraints.position_corridor_margin===.7;});
+ await page.click('#resetBtn');await page.locator('#mapSvg').scrollIntoViewIfNeeded();
+ const box=await page.locator('#mapSvg').boundingBox();
+ for(const frac of [.25,.75]){await page.mouse.move(box.x+box.width*frac,box.y+box.height*.5);await page.mouse.down();await page.mouse.move(box.x+box.width*(frac+.08),box.y+box.height*.5,{steps:4});await page.mouse.up();}
+ await ready();const poses=await page.evaluate(()=>window.__cpgen_test.getState());assert.ok(poses.goal.x>poses.start.x);assert.ok(Math.abs(poses.start.yaw)<1e-8);
+ await page.selectOption('#plannerMode','legacy');await page.waitForFunction(()=>{const r=window.__cpgen_test.getState().result;return r&&!r.smooth_mode;});
+ await page.selectOption('#plannerMode','smooth');await page.click('[data-preset=short]');await ready();
+ if(!await page.locator('#poseSX').isVisible())await page.locator('#poseEditor summary').click();
+ for(const [id,value] of Object.entries({poseSX:0,poseSY:0,poseSA:0,poseGX:.1,poseGY:0,poseGA:180}))await page.fill('#'+id,String(value));
+ await page.click('#applyPose');await page.waitForFunction(()=>window.__cpgen_test.getState().result?.status==='not_found');
+ await page.click('[data-preset=short]');await ready();
+ assert.equal(await page.evaluate(()=>window.__cpgen_test.getState().result.backend),'cpp-osqp-wasm');
+ await page.locator('.json-import summary').click();
+ await page.fill('#controlPointsJson','[[0,0],[1,0],[2,1],[3,1]]');await page.click('#generateFromJsonBtn');
+ await page.waitForFunction(()=>window.__cpgen_test.getState().directControlPointMode===true);
+ assert.ok(await page.evaluate(()=>window.__cpgen_test.getState().result.sampled_points.length>0));
+ await page.click('[data-preset=short]');await ready();
+ await page.screenshot({path:'tests/osqp-demo.png',fullPage:true});assert.deepEqual(errors,[]);
+ console.log('PASS: real WASM worker, numeric controls, sample spacing, invalid input, mouse drawing/headings, legacy switch, failed solve/recovery, charts/table.');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

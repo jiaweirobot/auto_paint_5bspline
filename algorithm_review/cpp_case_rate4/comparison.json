@@ -1,0 +1,9 @@
+{
+  "length_dense": 1.7133221863393449,
+  "length_arc": 1.7133221772530423,
+  "max_curvature_dense": 1.9813876545376048,
+  "max_rate_dense": 4.014756911229297,
+  "max_rate_arc": 4.014490680880676,
+  "peak_rate_u": 0.89575,
+  "native_validation_rate": 4.014299133613702
+}

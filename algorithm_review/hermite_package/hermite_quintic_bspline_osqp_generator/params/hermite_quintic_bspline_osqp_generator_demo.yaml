@@ -1,0 +1,67 @@
+hermite_quintic_bspline_osqp_generator_demo:
+  ros__parameters:
+    start:
+      x: 0.0
+      y: 0.0
+      yaw_deg: 0.0
+      forward: true
+    goal:
+      x: 1.0
+      y: 1.0
+      yaw_deg: 90.0
+      forward: true
+
+    # Cubic Hermite initialization: endpoint derivative = chord * tangent_scale.
+    hermite:
+      tangent_scale: 0.5
+      # Control points are sampled by count, including start and goal.
+      # Must be >= 6.
+      control_point_count: 10
+
+    objective:
+      weight_reference: 0.0
+      weight_first_difference: 1.0
+      weight_second_difference: 100.0
+      weight_third_difference: 10.0
+      regularization: 1.0e-8
+
+    constraints:
+      max_curvature: 5.0
+      max_curvature_rate: 4.0
+      # Hard endpoint-curvature targets [1/m]. Set enforce=false to release
+      # the corresponding endpoint. A target of 0 uses exact linear endpoint
+      # B-spline constraints; nonzero targets use SCP-linearized equality.
+      endpoint_curvature:
+        start:
+          enforce: true
+          target: 0.0
+        goal:
+          enforce: true
+          target: 0.0
+      curvature_sample_count: 81
+      position_constraint_sample_count: 41
+      # Samples stay inside a box of +/- margin around the Hermite seed.
+      position_corridor_margin: 5.0
+      max_sequential_convexification_iterations: 10
+      constraint_satisfaction_tolerance: 0.02
+      endpoint_handle_min: 0.001
+      endpoint_handle_max: 3.0
+      position_bounds:
+        enabled: false
+        x_min: -1000000.0
+        x_max: 1000000.0
+        y_min: -1000000.0
+        y_max: 1000000.0
+
+    osqp:
+      max_iter: 4000
+      time_limit: 0.0
+      verbose: false
+      scaled_termination: true
+      warm_start: true
+      eps_abs: 1.0e-6
+      eps_rel: 1.0e-6
+
+    output:
+      sample_step: 0.01
+      csv_path: /tmp/hermite_quintic_bspline_osqp_generator/demo.csv

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>样条算法库集成示例</title>
+<style>body{max-width:900px;margin:32px auto;font:16px system-ui}textarea{width:100%;height:110px}button{padding:10px;margin:10px 8px 10px 0}canvas{width:100%;border:1px solid #ccc}pre{white-space:pre-wrap}</style>
+<p><a href="./control-points-example.html">打开手动输入起终点坐标 / 航向角的曲线测试页 →</a></p>
+<h1>Hermite + OSQP 五次样条算法库 · 独立集成示例</h1>
+<p>位置单位 m，航向 yaw 单位 rad。后台搜索默认最多 5 秒，曲率 &lt; 5.0，变化率 &lt; 5.0。</p>
+<textarea id="input">{"start":{"x":0,"y":0,"yaw":0},"goal":{"x":2,"y":0.005,"yaw":0}}</textarea>
+<label>次数 <select id="degree"><option value="5" selected>五次</option></select></label>
+<button id="solve">生成曲线</button><button id="stop" disabled>停止</button>
+<pre id="status">等待输入</pre><canvas id="plot" width="900" height="460"></canvas>
+<script type="module">
+import {solveSmoothPath} from './dist/client.mjs';
+const input=document.querySelector('#input'),status=document.querySelector('#status'),stop=document.querySelector('#stop'),canvas=document.querySelector('#plot'),ctx=canvas.getContext('2d');
+let controller,version=0;
+document.querySelector('#solve').onclick=async()=>{
+ const id=++version;controller?.abort();controller=new AbortController();stop.disabled=false;
+ ctx.clearRect(0,0,900,460);status.textContent='搜索中…';
+ try{
+  const {start,goal}=JSON.parse(input.value);
+  const r=await solveSmoothPath(start,goal,{degree:Number(document.querySelector("#degree").value),maxCurvature:5,maxRate:5},{workerUrl:new URL('./dist/smooth-worker.mjs',location.href),signal:controller.signal,timeoutMs:5000});
+  if(id!==version)return;
+  if(r.status!=='verified'){status.textContent=r.error_message;return;}
+  const pts=r.sampled_points,xs=pts.map(p=>p.x),ys=pts.map(p=>p.y),xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...ys),ymax=Math.max(...ys),scale=Math.min(820/Math.max(xmax-xmin,.01),380/Math.max(ymax-ymin,.01));
+  ctx.beginPath();pts.forEach((p,i)=>{const x=450+(p.x-(xmin+xmax)/2)*scale,y=230-(p.y-(ymin+ymax)/2)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.strokeStyle='#1766bd';ctx.lineWidth=2;ctx.stroke();
+  status.textContent=JSON.stringify({status:r.status,degree:r.degree,length:r.best_path_length,curvatureBound:r.curvature_bound,rateBound:r.rate_bound,controlPointCount:r.control_points.length,stage:r.search_stage},null,2);
+ }catch(e){if(id===version)status.textContent=e.name+': '+e.message;}
+ finally{if(id===version)stop.disabled=true;}
+};
+stop.onclick=()=>controller?.abort();
+</script></html>

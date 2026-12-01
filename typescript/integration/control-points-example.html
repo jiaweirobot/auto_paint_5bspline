@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>样条曲线 · 起终点手动测试</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px 22px;background:#f5f7fa;color:#203047;font:14px system-ui;height:100dvh;display:grid;grid-template-rows:auto auto auto minmax(0,1fr);gap:10px}h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 10px}p{color:#53647a;line-height:1.5;margin:0}.card{background:white;border:1px solid #dbe2ec;border-radius:10px;padding:14px;min-width:0;min-height:0}.poses{display:grid;grid-template-columns:1fr 1fr;gap:18px}fieldset{border:1px solid #dbe2ec;border-radius:8px;padding:10px 12px;margin:0;min-width:0}legend{font-weight:600}.fields{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}label{display:block;font-size:12px}input{width:100%;margin-top:5px;padding:7px 9px;border:1px solid #b9c6d7;border-radius:6px;font:inherit}button{border:1px solid #b9c6d7;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer;background:white;margin:10px 8px 0 0}.primary{background:#2469ce;border-color:#2469ce;color:white}button:disabled{opacity:.5}textarea{width:100%;height:80px;margin-top:8px;padding:8px;font:12px monospace}.workspace{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(290px,1fr);gap:12px;min-height:0}.preview{display:flex;flex-direction:column;overflow:hidden}.results{display:flex;flex-direction:column}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;margin:0;overflow:auto;flex:1;min-height:0;font:12px/1.55 monospace}canvas{display:block;width:100%;min-height:0;flex:1;object-fit:contain;background:#fff;border:1px solid #dbe2ec;border-radius:8px}#status{margin:8px 0;min-height:20px}#status[data-state=error]{color:#b42318}#status[data-state=success]{color:#167047}.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;margin-bottom:8px}.blue{color:#2469ce}.orange{color:#d75c29}.green{color:#14835a}details{margin-top:6px}summary{cursor:pointer}details[open]{max-height:190px;overflow:auto}@media(max-width:760px),(max-height:620px){body{height:auto;min-height:100dvh;display:block;padding:14px}body>p{margin:10px 0}.card{margin-top:12px}.workspace{display:grid;grid-template-columns:1fr}.poses{grid-template-columns:1fr;gap:10px}.fields{gap:8px}canvas{flex:none;aspect-ratio:1000/540;height:auto}.results pre{max-height:300px;flex:none}.legend{gap:10px}}
+
+.workspace{grid-template-columns:minmax(0,1.35fr) minmax(360px,1fr)}
+.diagnostics{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;min-height:0;overflow:auto}.metric{min-height:0;display:flex;flex-direction:column}.metric h2{font-size:14px;margin:0 0 3px}.metric p{font-size:11px}.metric svg{display:block;width:100%;min-height:0;flex:1}.diagnostics details{margin:0}.diagnostics details[open]{max-height:150px;overflow:auto}.diagnostics pre{font-size:11px;max-height:100px}
+@media(max-width:760px),(max-height:620px){.workspace{grid-template-columns:1fr}.diagnostics{display:block}.metric{margin-bottom:16px}.metric svg{height:190px;flex:none}}
+</style></head><body>
+<h1>样条曲线 · 起终点手动测试</h1>
+<p>分别输入两个点的坐标和航向角，点击生成。坐标单位为米，界面航向单位为度（°），调用算法时自动转换为弧度。默认五次样条，曲率和曲率变化率上限均为 5。</p>
+<section class="card"><form id="poseForm" novalidate><div class="poses">
+<fieldset><legend class="orange">起点 S</legend><div class="fields">
+<label for="startX">X 坐标 (m)<input id="startX" type="number" step="any" value="0" required></label>
+<label for="startY">Y 坐标 (m)<input id="startY" type="number" step="any" value="0" required></label>
+<label for="startYaw">航向角 (°)<input id="startYaw" type="number" step="any" value="0" required></label>
+</div></fieldset><fieldset><legend class="green">终点 E</legend><div class="fields">
+<label for="goalX">X 坐标 (m)<input id="goalX" type="number" step="any" value="2" required></label>
+<label for="goalY">Y 坐标 (m)<input id="goalY" type="number" step="any" value="0.005" required></label>
+<label for="goalYaw">航向角 (°)<input id="goalYaw" type="number" step="any" value="0" required></label>
+</div></fieldset></div>
+<button id="generatePose" class="primary" type="submit">生成样条曲线</button><button id="stop" type="button" disabled>停止计算</button><button id="straightPreset" type="button">1 m 直线示例</button><button id="curvePreset" type="button">弯曲示例</button>
+</form><div id="status" role="status" aria-live="polite">等待输入起终点</div>
+<details><summary>高级：使用 JSON 姿态输入（yaw 为弧度）</summary><textarea id="input" aria-label="JSON 姿态">{"start":{"x":0,"y":0,"yaw":0},"goal":{"x":2,"y":0.005,"yaw":0}}</textarea><button id="solve" type="button">从 JSON 生成</button></details></section>
+<main class="workspace"><section class="card preview"><h2>曲线预览 · 坐标单位 m</h2><div class="legend"><span class="blue">━ 五次 B 样条</span><span>┄ 控制多边形</span><span class="orange">→ 起点航向</span><span class="green">→ 终点航向</span></div><canvas id="plot" width="1000" height="540" aria-label="样条曲线、控制点和端点航向预览"></canvas></section>
+<section class="card diagnostics">
+<div class="metric"><h2>曲率 κ（m⁻¹）</h2><p id="curvatureStats">等待生成</p><svg id="curvatureChart" role="img" aria-label="曲率随弧长变化图"></svg></div>
+<div class="metric"><h2>曲率变化率 dκ/ds（m⁻²）</h2><p id="rateStats">等待生成</p><svg id="rateChart" role="img" aria-label="弧长曲率变化率随弧长变化图"></svg></div>
+<details id="controlResults"><summary>完整控制点与样条次数 / JSON</summary><pre id="output">等待生成</pre></details></section></main>
+<script type="module">
+import {generateSpline} from './dist/planner.mjs';
+import {geometrySamples,drawMetric} from './curve-diagnostics.mjs';
+const $=id=>document.getElementById(id),canvas=$('plot'),ctx=canvas.getContext('2d');
+let controller,version=0;
+function setStatus(message,state=''){ $('status').textContent=message;$('status').dataset.state=state; }
+function pose(prefix){const values=['X','Y','Yaw'].map(key=>{const el=$(prefix+key);if(!el.value.trim()||!Number.isFinite(el.valueAsNumber))throw new TypeError((prefix==='start'?'起点':'终点')+'坐标和航向角必须完整填写为有限数值');return el.valueAsNumber;});return{x:values[0],y:values[1],yaw:values[2]*Math.PI/180};}
+function resetMetrics(){for(const id of ['curvatureChart','rateChart']){const chart=$(id);chart.replaceChildren();chart.dataset.drawn='false';delete chart.dataset.peak;}for(const id of ['curvatureStats','rateStats'])$(id).textContent='等待生成';}
+function drawMetrics(result){const data=geometrySamples(result.controlPoints,result.degree);const k=drawMetric($('curvatureChart'),data,'curvature','#2469ce','m⁻¹'),r=drawMetric($('rateChart'),data,'rate','#14835a','m⁻²');const fmt=v=>Number.isFinite(v)?v.toPrecision(5):'未定义';$('curvatureStats').textContent='采样 max|κ| '+fmt(k)+' · 连续校验上界 '+fmt(result.curvatureBound)+' · 限值 5';$('rateStats').textContent='采样 max|dκ/ds| '+fmt(r)+' · 连续校验上界 '+fmt(result.curvatureRateBound)+' · 限值 5';if(data.some(p=>p.curvature===null||p.rate===null))$('rateStats').textContent+=' · 存在零速未定义点';}
+function resetPlot(){resetMetrics();ctx.clearRect(0,0,1000,540);canvas.dataset.drawn='false';ctx.fillStyle='#63758b';ctx.font='14px system-ui';ctx.fillText('生成后显示样条曲线、全部控制点及航向箭头',30,40);}
+// Uniform clamped knots are fixed by the returned count and degree.
+function samples(points,p){const n=points.length,k=Array.from({length:n+p+1},(_,i)=>i<=p?0:i>=n?1:(i-p)/(n-p));return Array.from({length:801},(_,step)=>{const u=step/800;if(step===800)return points[n-1];const span=k.findIndex(v=>v>u)-1,d=points.slice(span-p,span+1).map(q=>({...q}));for(let r=1;r<=p;r++)for(let j=p;j>=r;j--){const i=span-p+j,a=(u-k[i])/(k[i+p-r+1]-k[i]);d[j]={x:(1-a)*d[j-1].x+a*d[j].x,y:(1-a)*d[j-1].y+a*d[j].y};}return d[p];});}
+function draw(result,start,goal){
+ const cp=result.controlPoints,curve=samples(cp,result.degree),pts=[...cp,start,goal],xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+ const xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...ys),ymax=Math.max(...ys),cx=(xmin+xmax)/2,cy=(ymin+ymax)/2;
+ const scale=Math.min(800/Math.max(xmax-xmin,.1),350/Math.max(ymax-ymin,.1)),X=x=>500+(x-cx)*scale,Y=y=>270-(y-cy)*scale;
+ ctx.clearRect(0,0,1000,540);ctx.save();ctx.beginPath();ctx.rect(64,30,910,460);ctx.clip();
+ const raw=100/scale,base=10**Math.floor(Math.log10(raw)),step=([1,2,5,10].find(n=>n*base>=raw))*base;
+ const xlo=cx-436/scale,xhi=cx+474/scale,ylo=cy-220/scale,yhi=cy+240/scale;
+ ctx.font='12px system-ui';ctx.lineWidth=1;
+ for(let x=Math.ceil(xlo/step)*step;x<=xhi;x+=step){ctx.strokeStyle='#e4e9f0';ctx.beginPath();ctx.moveTo(X(x),30);ctx.lineTo(X(x),490);ctx.stroke();}
+ for(let y=Math.ceil(ylo/step)*step;y<=yhi;y+=step){ctx.strokeStyle='#e4e9f0';ctx.beginPath();ctx.moveTo(64,Y(y));ctx.lineTo(974,Y(y));ctx.stroke();}
+ ctx.strokeStyle='#9cabbc';ctx.beginPath();ctx.moveTo(X(0),30);ctx.lineTo(X(0),490);ctx.moveTo(64,Y(0));ctx.lineTo(974,Y(0));ctx.stroke();
+ function line(list,color,width,dash=[]){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();list.forEach((p,i)=>i?ctx.lineTo(X(p.x),Y(p.y)):ctx.moveTo(X(p.x),Y(p.y)));ctx.stroke();ctx.setLineDash([]);}
+ line(cp,'#a3adba',1,[5,5]);line(curve,'#2469ce',3);
+ cp.forEach((p,i)=>{ctx.fillStyle='white';ctx.strokeStyle='#8290a3';ctx.beginPath();ctx.arc(X(p.x),Y(p.y),4,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#53647a';ctx.fillText('P'+i,X(p.x)+5,Y(p.y)+17);});
+ function arrow(p,color,name){const x=X(p.x),y=Y(p.y),a=p.yaw+(p.forward===false?Math.PI:0),dx=Math.cos(a),dy=-Math.sin(a),tx=x+46*dx,ty=y+46*dy;ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(tx,ty);ctx.moveTo(tx-10*dx+5*dy,ty-10*dy-5*dx);ctx.lineTo(tx,ty);ctx.lineTo(tx-10*dx-5*dy,ty-10*dy+5*dx);ctx.stroke();ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();ctx.fillText(name,x+7,y-12);}
+ arrow(start,'#d75c29','S');arrow(goal,'#14835a','E');ctx.restore();
+ ctx.font='12px system-ui';ctx.fillStyle='#53647a';const format=v=>Number(v.toPrecision(6)).toString();ctx.textAlign='center';
+ for(let x=Math.ceil(xlo/step)*step;x<=xhi;x+=step)ctx.fillText(format(x),X(x),510);ctx.textAlign='right';for(let y=Math.ceil(ylo/step)*step;y<=yhi;y+=step)ctx.fillText(format(y),57,Y(y)+4);
+ ctx.fillText('X (m) →',974,532);ctx.textAlign='left';ctx.fillText('Y (m) ↑',16,20);canvas.dataset.drawn='true';
+}
+async function generate(read){const request=++version;controller?.abort();controller=new AbortController();$('stop').disabled=false;resetPlot();setStatus('正在优化样条曲线…');$('output').textContent='计算中…';try{const{start,goal}=read();const result=await generateSpline(start,goal,{signal:controller.signal});if(request!==version)return;$('output').textContent=JSON.stringify(result,null,2);if(result.success){draw(result,start,goal);drawMetrics(result);setStatus('生成成功 · '+result.degree+' 次样条 · '+result.controlPoints.length+' 个控制点','success');}else setStatus(result.error,'error');}catch(e){if(request===version){$('output').textContent=e.name+': '+e.message;setStatus(e.name==='AbortError'?'计算已停止':e.message,'error');}}finally{if(request===version)$('stop').disabled=true;}}
+$('poseForm').onsubmit=e=>{e.preventDefault();generate(()=>{const data={start:pose('start'),goal:pose('goal')};$('input').value=JSON.stringify(data,null,2);return data;});};
+$('solve').onclick=()=>generate(()=>JSON.parse($('input').value));$('stop').onclick=()=>controller?.abort();
+function preset(values){['startX','startY','startYaw','goalX','goalY','goalYaw'].forEach((id,i)=>$(id).value=values[i]);$('poseForm').requestSubmit();}
+$('straightPreset').onclick=()=>preset([0,0,0,1,0,0]);$('curvePreset').onclick=()=>preset([0,0,0,6,2,0]);
+resetPlot();
+</script></body></html>

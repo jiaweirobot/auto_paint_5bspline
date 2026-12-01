@@ -1,0 +1,38 @@
+--- original/hermite_quintic_bspline_osqp_generator.cpp
++++ port/hermite_quintic_bspline_osqp_generator.cpp
+@@ -5,6 +5,8 @@
+ #include <limits>
+ #include <sstream>
+ #include <utility>
++#include <stdexcept>
++#include "../diagnostics.hpp"
+ 
+ #include "osqp/osqp.h"
+ 
+@@ -151,7 +153,7 @@
+   std::vector<LinearConstraint> * rows)
+ {
+   if (lower > upper) {
+-    std::swap(lower, upper);
++    throw std::runtime_error("empty constraint interval (corridor/workspace intersection)");
+   }
+   LinearConstraint row;
+   row.coefficients = coefficients;
+@@ -724,6 +726,7 @@
+ 
+   osqp_solve(workspace);
+   const int status = workspace->info->status_val;
++  port_diagnostics::trace.push_back({status, static_cast<int>(workspace->info->iter), workspace->info->obj_val, workspace->info->pri_res, workspace->info->dua_res});
+   if (iterations != nullptr) {
+     *iterations = static_cast<int>(workspace->info->iter);
+   }
+--- original/quintic_bspline.cpp
++++ port/quintic_bspline.cpp
+@@ -325,6 +325,7 @@
+   // Use ceil so the actual arc-length spacing never exceeds the requested
+   // step. The endpoint interval is shortened slightly when the total length is
+   // not an integer multiple of the requested step.
++  if (!std::isfinite(total_length) || total_length / sample_step > 50000.0) return {};
+   const int interval_count = std::max(
+     1, static_cast<int>(std::ceil(total_length / sample_step - 1.0e-9)));
+   const double actual_step = total_length / static_cast<double>(interval_count);

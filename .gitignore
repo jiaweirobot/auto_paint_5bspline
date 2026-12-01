@@ -1,0 +1,22 @@
+# Installed tools and dependencies
+node_modules/
+/algorithm_review/toolchain/
+
+# Local build trees
+/algorithm_review/native_build/
+/algorithm_review/wasm_build/
+__pycache__/
+*.pyc
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exe
+.vs/
+
+# Local credentials and machine settings
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

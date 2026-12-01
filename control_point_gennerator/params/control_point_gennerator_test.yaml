@@ -1,0 +1,98 @@
+control_point_gennerator_test:
+  ros__parameters:
+    start:
+      x: -7.574
+      y: -2.832
+      yaw_deg: 0.0
+      forward: true
+
+    goal:
+      x: -4.83
+      y: -1.532
+      yaw_deg: 90.0
+      forward: true
+
+    normal_relax:
+      # 基于hermite曲线生成P1、P2、P3、P4四个采样点，基于这四个采样点遍历
+      hermite_t1: 0.2
+      hermite_t2: 0.4
+      hermite_t3: 0.6
+      hermite_t4: 0.8
+      hermite_tangent_length_ratio: 0.25
+
+    bounds:
+      ds_min: 0.2
+      ds_max: 2.0
+      de_min: 0.2
+      de_max: 2.0
+
+      dt2_min: 0.05
+      dt2_max_ratio: 0.5
+      dt3_min: 0.05
+      dt3_max_ratio: 0.5
+      normal_offset_max: 1.0
+
+      order_margin: 0.05
+      chord_sum_max_ratio: 0.8
+
+    grid:
+      # 离散点数目
+      use_count: true
+      dt2_count: 9
+      dt3_count: 9
+      dn_count: 9
+
+      include_reference_value: false
+      dt2_step: 0.25
+      dt3_step: 0.25
+      dn_step: 0.25
+
+      max_candidate_count: 5000000
+      stop_on_first_feasible: false
+
+    constraints:
+      max_curvature: 1.0                  # 最大曲率约束
+      curvature_sample_count: 41          # 生成B样条采样点数目
+      enforce_chord_progression: true     # 弦长递增
+      chord_progress_margin: 0.01         # 弦长边界
+      enforce_midpoint_split: true        # 中点分离，确保P2在中点弦长前，P3在中点弦长后
+      midpoint_split_margin: 0.01         # 两者之间边界
+      enforce_dt2_less_than_dt3: true     # P2必须在P3前，防止交叉
+      dt2_dt3_margin: 0.01
+
+      # 起终点航向硬约束。
+      enforce_direct_control_points_for_heading: true
+      enforce_endpoint_heading: true
+      endpoint_heading_tolerance_deg: 1.0
+      endpoint_tangent_min_length: 0.05
+
+      # 对最终采样轨迹的首末航向再做一次复核。
+      enforce_sampled_endpoint_heading: true
+      sampled_endpoint_heading_tolerance_deg: 1.0
+
+      # 筛掉法向偏移为 0 的候选
+      reject_zero_normal_offsets: true
+      zero_normal_offset_epsilon: 0.000000001
+
+   
+    #   L_norm = (L - L_min) / (L_max - L_min)
+    #   S_norm = (S - S_min) / (S_max - S_min)
+    #   J      = weight_length * L_norm + weight_smooth * S_norm
+
+    objective:
+      weight_length: 0.6
+      weight_smooth: 0.4
+      weight_first_difference: 1.0
+      weight_second_difference: 100.0
+      weight_third_difference: 10.0
+
+
+    output:
+      sample_step: 0.05
+      csv_path: /tmp/control_point_gennerator/latest.csv
+
+    cubic_bspline_progressive:
+      enabled: true
+      param_mode: 1    # 参数化方式：0=均匀，1=向心，2=弦长。
+      basis_mode: 3    # 0=uniform open  1=uniform clamped  2=non-uniform clamped 3=quasi-uniform
+      control_point_method: 0 # 0=直接使用控制点   1=插值求控制点  2=逼近求控制点

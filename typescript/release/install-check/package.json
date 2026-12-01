@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "smooth-bspline-planner": "file:../smooth-bspline-planner-1.0.0.tgz"
+  }
+}

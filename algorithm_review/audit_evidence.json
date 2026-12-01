@@ -1,0 +1,30 @@
+{
+  "type": "formula reproduction in Python; not full generator execution",
+  "gradientCases": 300,
+  "maxAbsoluteError": {
+    "curvature": 3.9270897644883007e-10,
+    "rate": 3.1784761489461744e-09
+  },
+  "cppExtractedFunctionProbe": "MSVC build and assertions passed; source_probes.cpp",
+  "actualCppGeneratorBenchmark": false,
+  "strictRequestedLimits": {
+    "curvature": 5,
+    "rate": 2
+  },
+  "packageYamlLimits": {
+    "curvature": 5,
+    "rate": 4,
+    "tolerance": 0.02
+  },
+  "acceptanceAtRequestedConfig": {
+    "curvature": 5.100099999999999,
+    "rate": 2.0401000000000002
+  },
+  "dependenciesMissingFromArchive": [
+    "Eigen3",
+    "solver_vendor / OSQP / QDLDL",
+    "ament_cmake",
+    "rclcpp",
+    "ament_cmake_gtest"
+  ]
+}

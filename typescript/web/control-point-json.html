@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>三次 B-spline 控制点曲线与曲率</title>
+  <style>
+    *{box-sizing:border-box} body{margin:0;background:#f5f6f8;color:#20242b;font:14px system-ui,"Microsoft YaHei",sans-serif}
+    main{max-width:1200px;margin:24px auto;padding:0 16px} h1{font-size:22px;margin:0 0 6px}.sub{color:#68717d;margin-bottom:18px}
+    .grid{display:grid;grid-template-columns:330px 1fr;gap:16px}.card{background:#fff;border:1px solid #dce1e7;border-radius:10px;padding:16px;box-shadow:0 2px 8px #1720330a}
+    textarea{width:100%;height:260px;resize:vertical;font:13px/1.5 Consolas,monospace;border:1px solid #cbd2db;border-radius:6px;padding:9px}
+    button{border:0;border-radius:6px;padding:9px 14px;background:#1769e0;color:#fff;cursor:pointer;margin-top:10px}button.secondary{background:#eef1f5;color:#303844;margin-left:6px}
+    .msg{min-height:22px;margin-top:9px;color:#657080}.msg.bad{color:#c62828}.stats{display:flex;gap:20px;flex-wrap:wrap;margin:10px 0;color:#4e5967}.stats b{color:#151a21}
+    svg{display:block;width:100%;height:420px;border:1px solid #e1e5ea;border-radius:7px;background:#fcfdff}.axis{stroke:#8e99a7;stroke-width:1.2}.gridline{stroke:#e7ebf0;stroke-width:1}.tick{stroke:#8e99a7;stroke-width:1}.label{fill:#68717d;font-size:11px}.axis-title{fill:#394453;font-size:12px;font-weight:600}.curve{fill:none;stroke:#1769e0;stroke-width:3}.poly{fill:none;stroke:#9ba6b3;stroke-dasharray:5 4}.cp{fill:#fff;stroke:#566170;stroke-width:1.5}.zero{stroke:#e1a72c;stroke-dasharray:4 4}.limit{stroke:#d44b4b;stroke-dasharray:6 4}.curv{fill:none;stroke:#c33ca4;stroke-width:2.5}
+    .table-wrap{max-height:360px;overflow:auto;margin-top:12px;border:1px solid #e1e5ea;border-radius:6px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:12px}th,td{padding:5px 8px;border-bottom:1px solid #edf0f3;text-align:right}th{position:sticky;top:0;background:#f7f8fa}th:first-child,td:first-child{text-align:left}
+    @media(max-width:850px){.grid{grid-template-columns:1fr}svg{height:340px}}
+  </style>
+</head>
+<body><main>
+  <h1>三次 B-spline 控制点曲线与曲率</h1><div class="sub">输入控制点后直接绘制曲线，并按弧长输出曲率变化表。默认使用三次、quasi-uniform 夹持节点。</div>
+  <div class="grid">
+    <section class="card"><h2>控制点 JSON</h2>
+      <textarea id="json">{
+  "control_points": [
+    [3, 0], [3.1, 0], [3.2, 0], [6, 1], [7, 2],
+    [8, 3], [9, 3], [9.1, 3], [9.2, 3]
+  ]
+}</textarea>
+      <button id="draw">绘制曲线</button><button id="example" class="secondary">恢复示例</button><div id="msg" class="msg"></div>
+      <div><label>曲率采样行距（m） <input id="step" type="number" min="0.01" step="0.01" value="0.1"></label></div>
+    </section>
+    <section class="card"><h2>曲线形状</h2><div class="stats" id="stats"></div><svg id="plot" viewBox="0 0 900 420"></svg></section>
+  </div>
+  <section class="card" style="margin-top:16px"><h2>曲率变化 κ(s)</h2><svg id="curv" viewBox="0 0 900 300"></svg><div class="table-wrap"><table><thead><tr><th>弧长 s (m)</th><th>x (m)</th><th>y (m)</th><th>航向角 (°)</th><th>曲率 κ (1/m)</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main>
+<script src="bundle.js"></script><script>
+(function(){
+  const api=window.cpgen, $=id=>document.getElementById(id), example=$('json').value;
+  function pointsOf(data){const raw=Array.isArray(data)?data:data&&data.control_points;if(!Array.isArray(raw)||raw.length<4)throw Error('请输入至少 4 个控制点');return raw.map((p,i)=>{const x=Number(Array.isArray(p)?p[0]:p.x),y=Number(Array.isArray(p)?p[1]:p.y);if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('第 '+(i+1)+' 个控制点无效');return{x,y}})}
+  function line(svg,x1,y1,x2,y2,cls){const e=document.createElementNS('http://www.w3.org/2000/svg','line');e.setAttribute('x1',x1);e.setAttribute('y1',y1);e.setAttribute('x2',x2);e.setAttribute('y2',y2);e.setAttribute('class',cls);svg.appendChild(e)}
+  function path(svg,pts,cls){const e=document.createElementNS('http://www.w3.org/2000/svg','path');e.setAttribute('class',cls);e.setAttribute('d',pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(2)+','+p[1].toFixed(2)).join(' '));svg.appendChild(e)}
+  function draw(){const msg=$('msg');msg.className='msg';try{if(!api||!api.BsplineCurve)throw Error('B-spline 库未加载，请确认 bundle.js 与本 HTML 在同一目录');const data=JSON.parse($('json').value),cp=pointsOf(data),step=Math.max(.01,Number($('step').value)||0);if(!(step>0))throw Error('曲率采样行距必须大于 0');const cfg=api.defaultConfig();cfg.sample_step=step;const mode=api.bsplineBasisModeFromInt(3),pm=api.bsplineParamModeFromInt(1),c=new api.BsplineCurve(cfg.sample_step,3,pm,mode,0),knots=data.knot_vector||c.makeKnotVector(cp),s=c.sampleByArcLength(cp,knots);if(s.length<2)throw Error('曲线采样失败，请检查控制点或节点矢量');const max=c.maximumAbsCurvature(cp,knots,1001),last=s[s.length-1],L=last.arc_length;plot(cp,s);curv(s);table(s,L);$('stats').innerHTML='<span>控制点 <b>'+cp.length+'</b></span><span>弧长 <b>'+L.toFixed(4)+' m</b></span><span>最大 |κ| <b>'+max.toFixed(6)+' 1/m</b></span><span>采样间距 <b>'+step.toFixed(3)+' m</b></span>';msg.textContent='生成成功（已按 '+step.toFixed(3)+' m 重新采样）';}catch(e){msg.className='msg bad';msg.textContent=e&&e.message?e.message:String(e)}}
+  function niceStep(range){const raw=range/7,mag=Math.pow(10,Math.floor(Math.log10(raw||1))),n=raw/mag;return(n<1.5?1:n<3.5?2:n<7.5?5:10)*mag}
+  function text(svg,x,y,v,cls,a){const e=document.createElementNS('http://www.w3.org/2000/svg','text');e.setAttribute('x',x);e.setAttribute('y',y);e.setAttribute('class',cls);if(a)e.setAttribute('text-anchor',a);e.textContent=v;svg.appendChild(e)}
+  function plot(cp,s){const svg=$('plot');svg.innerHTML='';const all=cp.concat(s),xs=all.map(p=>p.x),ys=all.map(p=>p.y),rx=Math.max(...xs)-Math.min(...xs)||1,ry=Math.max(...ys)-Math.min(...ys)||1,mx=Math.min(...xs)-rx*.08,Mx=Math.max(...xs)+rx*.08,my=Math.min(...ys)-ry*.12,My=Math.max(...ys)+ry*.12,W=900,H=420,L=62,R=22,T=22,B=48,tx=x=>L+(x-mx)/(Mx-mx)*(W-L-R),ty=y=>H-B-(y-my)/(My-my)*(H-T-B),sx=niceStep(Mx-mx),sy=niceStep(My-my);for(let x=Math.ceil(mx/sx)*sx;x<=Mx+1e-9;x+=sx){line(svg,tx(x),T,tx(x),H-B,'gridline');line(svg,tx(x),H-B,tx(x),H-B+5,'tick');text(svg,tx(x),H-B+19,x.toFixed(2),'label','middle')}for(let y=Math.ceil(my/sy)*sy;y<=My+1e-9;y+=sy){line(svg,L,ty(y),W-R,ty(y),'gridline');line(svg,L-5,ty(y),L,ty(y),'tick');text(svg,L-9,ty(y)+4,y.toFixed(2),'label','end')}line(svg,L,T,L,H-B,'axis');line(svg,L,H-B,W-R,H-B,'axis');text(svg,(L+W-R)/2,H-10,'x (m)','axis-title','middle');text(svg,16,(T+H-B)/2,'y (m)','axis-title','middle');path(svg,cp.map(p=>[tx(p.x),ty(p.y)]),'poly');path(svg,s.map(p=>[tx(p.x),ty(p.y)]),'curve');cp.forEach(p=>{const e=document.createElementNS('http://www.w3.org/2000/svg','circle');e.setAttribute('cx',tx(p.x));e.setAttribute('cy',ty(p.y));e.setAttribute('r',4);e.setAttribute('class','cp');svg.appendChild(e)})}
+  function curv(s){const svg=$('curv');svg.innerHTML='';const W=900,H=300,L=62,R=22,T=22,B=45,ks=s.map(x=>x.curvature),last=s[s.length-1],total=last.arc_length,kr=Math.max(...ks)-Math.min(...ks)||1,lo=Math.min(...ks)-kr*.12,hi=Math.max(...ks)+kr*.12,tx=x=>L+x/total*(W-L-R),ty=y=>H-B-(y-lo)/(hi-lo)*(H-T-B),sx=niceStep(total),sy=niceStep(hi-lo);for(let x=0;x<=total+1e-9;x+=sx){line(svg,tx(x),T,tx(x),H-B,'gridline');line(svg,tx(x),H-B,tx(x),H-B+5,'tick');text(svg,tx(x),H-B+18,x.toFixed(2),'label','middle')}for(let y=Math.ceil(lo/sy)*sy;y<=hi+1e-9;y+=sy){line(svg,L,ty(y),W-R,ty(y),'gridline');line(svg,L-5,ty(y),L,ty(y),'tick');text(svg,L-9,ty(y)+4,y.toFixed(3),'label','end')}line(svg,L,T,L,H-B,'axis');line(svg,L,H-B,W-R,H-B,'axis');line(svg,L,ty(0),W-R,ty(0),'zero');text(svg,(L+W-R)/2,H-9,'弧长 s (m)','axis-title','middle');text(svg,16,(T+H-B)/2,'κ (1/m)','axis-title','middle');path(svg,s.map(x=>[tx(x.arc_length),ty(x.curvature)]),'curv');}
+  function table(s,L){const tbody=$('rows');tbody.innerHTML='';const step=Math.max(.01,Number($('step').value)||.1);for(let target=0;target<=L+1e-8;target+=step){const p=s.reduce((a,b)=>Math.abs(b.arc_length-target)<Math.abs(a.arc_length-target)?b:a,s[0]),tr=document.createElement('tr');tr.innerHTML='<td>'+p.arc_length.toFixed(3)+'</td><td>'+p.x.toFixed(6)+'</td><td>'+p.y.toFixed(6)+'</td><td>'+((p.yaw*180/Math.PI).toFixed(3))+'</td><td>'+p.curvature.toFixed(8)+'</td>';tbody.appendChild(tr)}const p=s[s.length-1],tr=document.createElement('tr');tr.innerHTML='<td>'+p.arc_length.toFixed(3)+'</td><td>'+p.x.toFixed(6)+'</td><td>'+p.y.toFixed(6)+'</td><td>'+((p.yaw*180/Math.PI).toFixed(3))+'</td><td>'+p.curvature.toFixed(8)+'</td>';tbody.appendChild(tr)}
+  $('draw').onclick=draw;$('example').onclick=()=>{$('json').value=example;draw()};$('step').addEventListener('change',draw);$('step').addEventListener('input',draw);draw();
+})();
+</script></body></html>

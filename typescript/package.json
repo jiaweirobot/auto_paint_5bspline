@@ -1,0 +1,21 @@
+{
+  "name": "control-point-gen-ts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TypeScript 移植版：根据起终点坐标+航向角生成满足曲率约束的三次 B 样条路径",
+  "scripts": {
+    "build": "tsc && node scripts/copy-native.cjs",
+    "build:library": "npm run build && esbuild src/index.ts --bundle --format=esm --platform=browser --target=es2020 --outfile=dist/control-point-gen.esm.js && esbuild src/index.ts --bundle --format=iife --global-name=ControlPointGen --platform=browser --target=es2020 --outfile=dist/control-point-gen.iife.js",
+    "demo": "npm run build && node dist/demo.js",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build:web": "esbuild web/entry.ts --bundle --format=iife --outfile=web/bundle.js",
+    "web": "npm run build:web",
+    "test:port": "node tests/spline-math.cjs && node tests/osqp-port.cjs && node tests/osqp-demo.cjs && node tests/smooth-package.cjs && node tests/smooth-worker-guards.cjs",
+    "test:planner": "node tests/planner-api.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "esbuild": "^0.21.5",
+    "typescript": "^5.4.0"
+  }
+}

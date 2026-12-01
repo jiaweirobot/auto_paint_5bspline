@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE});try{
+ const page=await browser.newPage({viewport:{width:1280,height:1100}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://localhost:8001/control-points-example.html');
+ const ready=()=>page.waitForFunction(()=>document.getElementById('status').dataset.state==='success');
+ await page.click('#generatePose');await ready();
+ assert.equal(await page.locator('#plot').getAttribute('data-drawn'),'true');
+ for(const [id,v] of Object.entries({startX:2,startY:3,startYaw:90,goalX:2,goalY:5,goalYaw:90}))await page.fill('#'+id,String(v));
+ await page.click('#generatePose');await ready();
+ const result=JSON.parse(await page.locator('#output').innerText());assert.equal(result.degree,5);
+ const cp=result.controlPoints;assert.ok(Math.hypot(cp[0].x-2,cp[0].y-3)<1e-5);assert.ok(Math.hypot(cp.at(-1).x-2,cp.at(-1).y-5)<1e-5);assert.ok(Math.abs(cp[1].x-cp[0].x)<1e-5);assert.ok(cp[1].y>cp[0].y);
+ const json=JSON.parse(await page.locator('#input').inputValue());assert.ok(Math.abs(json.start.yaw-Math.PI/2)<1e-12);
+ await page.fill('#startYaw','');await page.click('#generatePose');await page.waitForFunction(()=>document.getElementById('status').dataset.state==='error');assert.equal(await page.locator('#plot').getAttribute('data-drawn'),'false');
+ await page.click('#curvePreset');await ready();
+ assert.ok(await page.evaluate(()=>{const r=JSON.parse(document.getElementById('output').textContent);return r.controlPoints.some(p=>p.y>.1)&&document.getElementById('plot').getContext('2d').getImageData(0,0,1000,540).data.some((v,i,a)=>i%4===0&&a[i+2]>150&&v<80);}));
+ await page.screenshot({path:'tests/manual-pose-demo.png',fullPage:true});
+ await page.locator('details summary').click();await page.fill('#input','not json');await page.click('#solve');await page.waitForFunction(()=>document.getElementById('output').textContent.includes('SyntaxError'));
+ await page.click('#straightPreset');await ready();
+ await page.goto('http://localhost:8000/index.html');assert.ok(await page.locator('#poseSX').isVisible());assert.ok(await page.locator('#applyPose').isVisible());
+ assert.deepEqual(errors,[]);console.log('PASS manual six inputs, 90-degree headings converted to radians, endpoints/control points, spline canvas, empty input, JSON fallback and main-page visible form; real WASM.');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
